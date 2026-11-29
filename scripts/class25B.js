@@ -67,6 +67,8 @@ import { clasificar as chatClasificar, detectarNombre as chatDetectarNombre } fr
 import { armarPanel, evidencia as chatEvidencia, validarRespuesta, estadoNYSE } from "./chat_evidencia.js";
 import { redactar as chatRedactar, redactarPortfolio, promptCharla, firmaCharla, TEMA_SERIO } from "./chat_redactor.js";
 import { normalizarPortfolio, evaluarPortfolio, redactarMiPortfolio, veredictoPortfolio } from "./chat_portfolio.js";
+import { INDICADORES as PAIS_INDICADORES, urlBancoMundial, parsearBancoMundial,
+         REGEX_CRISIS_SQL as CHAT_REGEX_CRISIS } from "./chat_paises.js";   // 29-nov-2026: crisis y economía por país
 import { normalizarEntrada as portsNormalizarEntrada, slot as portsSlot, agregar as portsAgregar, reemplazar as portsReemplazar,
          actualizarActivo as portsActualizarActivo, activar as portsActivar, borrar as portsBorrar, activoDe as portsActivo,
          resumen as portsResumen, entenderComando as portsComando, elegirReemplazo as portsElegirReemplazo,
@@ -3649,6 +3651,77 @@ async function _chatNoticias(tickers) {
   return { sent, titulares };
 }
 
+// ── Pregunta de crisis (29-nov-2026) ─────────────────────────────────────
+// Régimen guardado por historial_miia.py (cron horario). Si la tabla no existe
+// todavía, la respuesta sigue sin esa parte.
+let _chatRegimenCache = { datos: null, ts: 0 };
+async function _chatRegimenHist() {
+  if (_chatRegimenCache.datos && Date.now() - _chatRegimenCache.ts < 30 * 60_000) return _chatRegimenCache.datos;
+  try {
+    const filas = _rows(await dbQuery(`SELECT DATE_FORMAT(fecha, '%Y-%m-%d') AS fecha, regimen, tendencia_pct,
+        retorno_dia_pct, amplitud_pct FROM regimen_diario ORDER BY fecha DESC LIMIT 90`)).reverse();
+    _chatRegimenCache = { datos: filas, ts: Date.now() };
+    return filas;
+  } catch (_) { return _chatRegimenCache.datos || []; }
+}
+// Titulares de la última semana que hablan de default o crisis, por ticker.
+async function _chatNoticiasCrisis(tickers) {
+  const tks = [...new Set(tickers.map(t => String(t).toUpperCase()).filter(t => _UNIVERSO_SET.has(t)))].slice(0, 3);
+  if (!tks.length) return {};
+  const out = {};
+  try {
+    const filas = _rows(await dbQuery(`SELECT ticker, titulo,
+        DATE_FORMAT(COALESCE(ts_publicado, ts_guardado), '%d/%m') AS fecha
+      FROM noticias WHERE ticker IN (${tks.map(() => "?").join(",")})
+        AND ts_guardado > NOW() - INTERVAL 7 DAY AND LOWER(titulo) REGEXP ?
+      ORDER BY ts_guardado DESC LIMIT 12`, [...tks, CHAT_REGEX_CRISIS]));
+    for (const f of filas) (out[String(f.ticker).toUpperCase()] ||= []).push(f);
+  } catch (_) {}
+  return out;
+}
+// Economía por país: Banco Mundial (sin clave), una vez por día, guardado en
+// disco. El chat lee SÓLO el caché: nunca espera a la red. Si el Banco Mundial
+// contesta con su desafío anti-bots (HTML), queda el dato anterior.
+// Reversa: CLASS25B_MACRO=0 (no baja nada; la respuesta va sin economía).
+const CHAT_MACRO = String(process.env.CLASS25B_MACRO ?? "1") !== "0";
+const CHAT_MACRO_FILE = path.join(STATE_DIR, "class25b_macro.json");
+const _chatMacro = { datos: null };
+try { _chatMacro.datos = JSON.parse(fs.readFileSync(CHAT_MACRO_FILE, "utf8")); } catch (_) { _chatMacro.datos = {}; }
+function _chatHttpsJSON(url, timeoutMs) {
+  return new Promise((resolve) => {
+    try {
+      const req = https.get(url, { timeout: timeoutMs, headers: { "User-Agent": "miia-chat/1.0", Accept: "application/json" } }, (res) => {
+        if (res.statusCode !== 200) { res.resume(); return resolve(null); }
+        let buf = "";
+        res.setEncoding("utf8");
+        res.on("data", d => { buf += d; if (buf.length > 2_000_000) req.destroy(); });
+        res.on("end", () => { try { resolve(JSON.parse(buf)); } catch { resolve(null); } });
+      });
+      req.on("timeout", () => req.destroy());
+      req.on("error", () => resolve(null));
+    } catch (_) { resolve(null); }
+  });
+}
+async function _chatMacroRefrescar() {
+  if (!CHAT_MACRO) return;
+  let nuevos = 0;
+  for (const ind of PAIS_INDICADORES) {
+    const prev = _chatMacro.datos[ind.id];
+    if (prev?.ts && Date.now() - prev.ts < 20 * 3_600_000) continue;
+    const d = parsearBancoMundial(await _chatHttpsJSON(urlBancoMundial(ind.id), 15_000));
+    if (d && Object.keys(d).length) { _chatMacro.datos[ind.id] = { ts: Date.now(), datos: d }; nuevos++; }
+    await new Promise(r => setTimeout(r, 3000));   // de a uno, sin apurar al servidor
+  }
+  if (nuevos) {
+    try { await fsp.writeFile(CHAT_MACRO_FILE, JSON.stringify(_chatMacro.datos)); } catch (_) {}
+  }
+  log(`macro países: ${nuevos} indicadores nuevos, ${Object.keys(_chatMacro.datos).length} en caché`, "info");
+}
+if (CHAT_MACRO) {
+  setTimeout(() => _chatMacroRefrescar().catch(() => {}), 90_000).unref?.();
+  setInterval(() => _chatMacroRefrescar().catch(() => {}), 6 * 3_600_000).unref?.();
+}
+
 async function _chatPanel(it, msg, nombre) {
   _chatAcumularContexto(msg);
   const ahora = Date.now();
@@ -3660,10 +3733,14 @@ async function _chatPanel(it, msg, nombre) {
                ...(it.grupo?.tickers || []), ...(it.tema?.tickers || [])];
   let noticias = { sent: {}, titulares: {} };
   if (it.intencion === "noticias") noticias = await _chatNoticias(tks);
-  let crisis = [];
+  let crisis = [], regimenHist = [], noticiasCrisis = {};
   if (it.intencion === "crisis") {
-    crisis = _rows(await dbQuery(`SELECT nombre, anio_inicio, anio_fin, tipo, severidad
-      FROM crisis_events ORDER BY severidad DESC, anio_inicio DESC LIMIT 8`).catch(() => []));
+    [crisis, regimenHist, noticiasCrisis] = await Promise.all([
+      dbQuery(`SELECT nombre, anio_inicio, anio_fin, tipo, severidad
+        FROM crisis_events ORDER BY severidad DESC, anio_inicio DESC LIMIT 8`).then(_rows).catch(() => []),
+      _chatRegimenHist(),
+      _chatNoticiasCrisis(tks),
+    ]);
   }
   const metricas = it.intencion === "acierto"
     ? await _chatMetricasFrescas(msg)
@@ -3676,7 +3753,8 @@ async function _chatPanel(it, msg, nombre) {
     sentimiento: { ..._chatDeCache(_chatCtx.sent), ...noticias.sent },
     lstm: _chatDeCache(_chatCtx.lstm),
     riesgoActivo: _chatDeCache(_chatCtx.riesgo),
-    titulares: noticias.titulares, metricas, crisis,
+    titulares: noticias.titulares, metricas, crisis, regimenHist, noticiasCrisis,
+    macro: _chatMacro.datos,
     alertas: (alertasActivas || []).map(a => _alertaLegible(a)),
     mercado: estadoNYSE(new Date(ahora)), nombre,
   });

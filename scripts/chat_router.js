@@ -163,7 +163,9 @@ const P = {
   precio:   /(precio|cotiza\w*|cuanto (vale|cuesta|esta|sale|cotiza)|valor actual|a cuanto)/,
   noticias: /(noticia\w*|sentimiento|prensa|titular\w*|que dicen|que se dice|novedades (de|sobre)|headlines?)/,
   regimen:  /(regimen|fase del mercado|mercado (alcista|bajista|lateral)|es (alcista|bajista|lateral)|estamos en (un mercado|una fase)|ciclo del mercado)/,
-  crisis:   /(crisis|crash|burbuja|recesion|colapso|2008|1929|corralito|desplome)/,
+  // 29-nov-2026: también default (con las faltas de tipeo de siempre), «¿hay
+  // posibilidad de caída?» y «¿cómo está la economía de Brasil?».
+  crisis:   /(crisis|crash|burbuja|recesion|colapso|2008|1929|corralito|desplome|\bde+f[aoue]+u?l?[ty]\b|impago|cesacion de pagos|hiperinflacion|(posibilidad|probabilidad|chance|riesgo) de (una |un )?(caida|crisis|crack|derrumbe)|se viene (una |un )?(caida|crisis|derrumbe)|va(n)? a (caer|derrumbarse) (el |los )?mercados?|economia (de|del|en)\b|como (esta|anda|viene) la economia)/,
   senal:    /(senal|senales|\bbuy\b|\bsell\b|\bhold\b|que (dice|marca) (el sistema|miia)|comprar|vender|compro|vendo)/,
   opinion:  /(opin\w*|pens\w*|parece|como (lo |la )?ves|conviene|vale la pena|como (esta|viene|anda|va)|que onda|que tal (esta|viene|anda)|te gusta|lo ves)/,
   // Palabras de mercado: una opinión sin instrumento pero CON alguna de estas
@@ -444,7 +446,10 @@ export function clasificar(texto, op = {}) {
   // Un país sin contexto de mercado va a la charla (26-nov-2026): ver PAISES.
   const _charlaMercado = previo && ((previo.tickers || []).length || previo.grupo);
   if (!ent.tickers.length && ent.grupos.length && ent.grupos.every(g => PAISES.has(g.etiqueta))
-      && !P.mercadoPalabra.test(t) && !MERCADO_VERBO.test(t) && !_charlaMercado) {
+      && !P.mercadoPalabra.test(t) && !MERCADO_VERBO.test(t) && !_charlaMercado
+      // «¿Argentina está en default?» / «¿una crisis como la de 2001 en
+      // Argentina?» es la economía del país: va a crisis (29-nov-2026).
+      && !P.crisis.test(t)) {
     return res("libre", { pais: ent.grupos.map(g => ({ etiqueta: g.etiqueta, tickers: g.tickers })),
                           grupos: [], grupo: null });
   }
@@ -530,6 +535,9 @@ export function clasificar(texto, op = {}) {
   // "¿Por qué cae el mercado?" es un PORQUÉ, no un "¿qué está cayendo?", y
   // "¿qué pasa que cae todo?" es un PATRÓN: van antes que el ranking.
   const empiezaPorque = /^(por que|porque|porq|xq)\b/.test(t);
+  // Crisis, default o economía de un país: gana a patrón, riesgo y porqué
+  // (29-nov-2026). «¿Hay riesgo de default en Argentina?» antes caía en riesgo.
+  if (P.crisis.test(t)) return res("crisis");
   if (P.patron.test(t) && !ent.tickers.length) return res("patron");
 
   // Ranking: sin ticker puntual. Un grupo funciona como filtro ("¿qué de

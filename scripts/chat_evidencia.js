@@ -28,6 +28,7 @@
  * nombra un instrumento del que no se le pasó ningún dato. Si rechaza, contesta
  * el redactor propio (chat_redactor.js) con los mismos hechos.
  */
+import { paisDe, MULTIPAIS, economia, probCaida, sigmaDiariaDeAnual, analizarRegimen } from "./chat_paises.js";
 
 // ── Formato es-AR ─────────────────────────────────────────────────────────
 export function num(x, dec = 1) {
@@ -228,6 +229,10 @@ export function armarPanel(raw = {}) {
     metricas: normalizarMetricas(raw.metricas), alertas: (raw.alertas || []).filter(Boolean),
     mercado: raw.mercado || estadoNYSE(new Date(ahora)),
     crisis: raw.crisis || [], portfolio: raw.portfolio || null,
+    // Pregunta de crisis (29-nov-2026): régimen guardado, economía por país y
+    // titulares de default/crisis. Ver chat_paises.js.
+    regimenHist: Array.isArray(raw.regimenHist) ? raw.regimenHist : [],
+    macro: raw.macro || null, noticiasCrisis: raw.noticiasCrisis || {},
     perfil: raw.perfil || null, monto: raw.monto || null, nombre: raw.nombre || null,
   };
 }
@@ -588,10 +593,28 @@ export function evidencia(intento, P) {
       hechos = _hechoMercado(P, hoy).slice(1, 2);
       break;
     }
-    case "crisis":
+    case "crisis": {
       datos.crisis = P.crisis || [];
+      datos.regimenHoy = regimen(P, hoy);
+      datos.regimenMkt = analizarRegimen(P.regimenHist);
+      const pedidos = [...new Set([...tks, ...grupos.flatMap(g => g.tickers || [])].map(t => String(t).toUpperCase()))];
+      datos.multipais = pedidos.filter(t => MULTIPAIS.has(t));
+      datos.paises = pedidos.slice(0, 3).map(tk => {
+        const p = paisDe(tk, P.inst[tk]?.region);
+        if (!p) return null;
+        const v = vistaTicker(tk, P, hoy);
+        const sd = sigmaDiariaDeAnual(v.riesgo?.vol);
+        return { ...p, vista: v, eco: economia(P.macro, p.iso3),
+                 caida10: probCaida(sd, 10, 21), caida20: probCaida(sd, 20, 21),
+                 titulares: (P.noticiasCrisis?.[tk] || []).slice(0, 3) };
+      }).filter(Boolean);
       hechos = _hechoMercado(P, hoy).slice(1, 2);
+      const rm = datos.regimenMkt;
+      if (rm) hechos.push(`Régimen ${rm.regimen}: canasta ${pct(rm.tendencia)} en 20 ruedas.`);
+      for (const p of datos.paises) if (p.eco.datos.length) hechos.push(`${p.nombre}: ${p.eco.datos.map(d => d.texto).join(", ")}.`);
+      suficiente = !!(rm || datos.paises.length || datos.crisis.length || P.riesgo != null);
       break;
+    }
     case "libre": default: {
       hechos = _hechoMercado(P, hoy);
       if (intento?.tema?.tickers?.length) {

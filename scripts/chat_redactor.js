@@ -719,16 +719,81 @@ C.activo_externo = (it, ev, R, op) => {
   return { texto: p.join(" ") };
 };
 
+// Crisis (29-nov-2026): antes listaba la base histórica y el riesgo global, y
+// «¿ves una crisis como la de 2001 en Argentina?» no decía nada de Argentina.
+// Ahora contesta, en este orden: el país que se nombró (default histórico,
+// economía con el año del dato, titulares de la semana, probabilidad de caída
+// del ETF), el mercado (régimen, hacia dónde va, probabilidad de caída de la
+// canasta) y, al final y corto, la base de crisis históricas.
+const _pctP = x => x == null ? "–" : x < 1 ? "menos de 1%" : `${Math.round(x)}%`;
+function _fraseDefaults(p) {
+  if (p.defaults.length) {
+    const ult = p.defaults[p.defaults.length - 1];
+    return `${p.nombre} tuvo default o reestructuración de su deuda soberana en ${lista(p.defaults.map(String))}; el último, en ${ult}.`;
+  }
+  return `${p.nombre} no tuvo default soberano desde 1980${p.hitos.length ? `, aunque pasó por ${lista(p.hitos)}` : ""}.`;
+}
+function _frasePais(p, ev) {
+  const out = [];
+  out.push(_fraseDefaults(p));
+  if (p.defaults.length && p.hitos.length) out.push(`También pasó por ${lista(p.hitos)}.`);
+  const e = p.eco;
+  if (e.datos.length) {
+    out.push(`Su economía, según el Banco Mundial: ${lista(e.datos.map(d => d.texto))}.`);
+    out.push(e.alertas.length
+      ? `De las señales clásicas de tensión, ${e.alertas.length === 1 ? "aparece una" : `aparecen ${e.alertas.length}`}: ${lista(e.alertas)}.`
+      : `Ninguno de esos datos cruza los umbrales clásicos de tensión (inflación arriba de 50%, recesión, reservas por debajo de 3 meses).`);
+    const viejo = Math.min(...e.datos.map(d => d.anio));
+    if (viejo <= new Date().getFullYear() - 2) out.push(`Ojo: algunos datos son de ${viejo}; el Banco Mundial publica con atraso.`);
+  } else out.push(`De la economía de ${p.nombre} no tengo indicadores cargados ahora${p.iso3 === "TWN" ? " (el Banco Mundial no publica a Taiwán)" : ""}.`);
+  if (p.titulares.length) {
+    const t = p.titulares[0];
+    out.push(`En los titulares de la última semana sobre ${p.tk} hay ${p.titulares.length === 1 ? "uno" : p.titulares.length} que ${p.titulares.length === 1 ? "habla" : "hablan"} de default o crisis, por ejemplo: «${String(t.titulo).slice(0, 120)}»${t.fecha ? ` (${t.fecha})` : ""}.`);
+  } else out.push(`En los titulares de la última semana sobre ${p.tk} no aparece nada de default ni de crisis.`);
+  const v = p.vista;
+  if (v.riesgo && p.caida10 != null) {
+    out.push(`En el mercado, ${p.tk} tiene una volatilidad de ${num(v.riesgo.vol, 0)}% anual${v.riesgo.dd != null ? ` y en los últimos 60 días llegó a caer ${num(Math.abs(v.riesgo.dd), 0)}% desde su pico` : ""}. Si el próximo mes se mueve como esos 60 días, la chance de que termine 10% o más abajo es ${_pctP(p.caida10)}, y 20% o más, ${_pctP(p.caida20)}.`);
+  } else if (v.hoy) out.push(`${p.tk} ${diaTxt(ev)} va ${pct(v.hoy.cambio)}; todavía no tengo su volatilidad para estimar la chance de caída.`);
+  return out;
+}
+const _REG_TXT = { alcista: "alcista", lateral: "lateral", bajista: "bajista", crisis: "de crisis" };
+function _fraseRegimenMkt(rm, ev, corto = false) {
+  const out = [];
+  out.push(`El mercado que mido (la canasta pareja de los ${ev.datos.hoy?.n || 50}) está en régimen ${_REG_TXT[rm.regimen] || rm.regimen}: ${pct(rm.tendencia)} en las últimas 20 ruedas.`);
+  if (rm.hacia) {
+    out.push(`Viene ${rm.pendiente < 0 ? "perdiendo" : "ganando"} ${num(Math.abs(rm.pendiente), 1)} puntos por rueda; a ese ritmo pasaría a ${rm.hacia === "crisis" ? "crisis" : `régimen ${rm.hacia}`} en unas ${rm.ruedas} ruedas (es extrapolar la tendencia, no un pronóstico).`);
+  } else out.push("La tendencia está estable: no se está acercando a otro régimen.");
+  if (rm.caida5 != null) {
+    out.push(`Con la volatilidad de la canasta en las últimas ${rm.nRet} ruedas, la chance de que termine el próximo mes 5% o más abajo es ${_pctP(rm.caida5)}, y 10% o más, ${_pctP(rm.caida10)}. Las caídas reales son más bruscas que esa cuenta: tomalo como piso.`);
+  }
+  const c = rm.cuenta || {};
+  if (!corto && rm.n >= 20) out.push(`De las ${rm.n} ruedas que tengo guardadas, ${c.crisis || 0} fueron de crisis y ${c.bajista || 0} bajistas.`);
+  return out;
+}
 C.crisis = (it, ev, R, op) => {
-  const cr = (ev.datos.crisis || []).filter(c => c?.nombre);
+  const d = ev.datos;
   const p = [];
+  for (const pa of d.paises || []) p.push(..._frasePais(pa, ev));
+  if (d.multipais?.length && !(d.paises || []).length) {
+    p.push(`${lista(d.multipais)} ${d.multipais.length === 1 ? "es una canasta" : "son canastas"} de varios países: no le puedo atribuir la economía de uno solo.`);
+  }
+  if (d.regimenMkt) p.push(..._fraseRegimenMkt(d.regimenMkt, ev, !!(d.paises || []).length));
+  else if (d.regimenHoy) p.push(`En la última rueda el mercado se ve ${d.regimenHoy.etiqueta}: suben ${d.regimenHoy.positivos} de ${d.regimenHoy.n}, promedio ${pct(d.regimenHoy.media)}.`);
+  if (d.riesgo != null) p.push(`El riesgo global está en ${Math.round(d.riesgo * 100)}% (${d.nivel})${d.alertas?.length ? `, con una alerta activa: ${d.alertas[0]}` : ", sin alertas activas"}.`);
+  const cr = (d.crisis || []).filter(c => c?.nombre);
   if (cr.length) {
-    const top = [...cr].sort((a, b) => (b.severidad || 0) - (a.severidad || 0)).slice(0, 3);
-    p.push(`En la base tengo ${cr.length} crisis históricas documentadas. Las más severas: ${lista(top.map(c => `${c.nombre} (${c.anio_inicio}${c.anio_fin && c.anio_fin !== c.anio_inicio ? `-${c.anio_fin}` : ""}, severidad ${c.severidad}/10)`))}.`);
-  } else p.push("Ahora no tengo a mano la base de crisis históricas.");
-  if (ev.datos.riesgo != null) p.push(`Hoy el riesgo global está en ${Math.round(ev.datos.riesgo * 100)}% (${ev.datos.nivel})${ev.datos.alertas?.length ? `, con una alerta activa: ${ev.datos.alertas[0]}` : ", sin alertas activas"}.`);
-  p.push("Comparar con una crisis pasada sirve de contexto, no de pronóstico.");
-  return { texto: p.join(" ") };
+    // Si se nombró un país y la base tiene una crisis de ese país, va ésa.
+    const nombres = (d.paises || []).map(x => x.nombre.toLowerCase());
+    const delPais = cr.find(c => nombres.some(n => String(c.nombre).toLowerCase().includes(n)));
+    const top = delPais ? [delPais] : [...cr].sort((a, b) => (b.severidad || 0) - (a.severidad || 0)).slice(0, 2);
+    p.push(`${delPais ? "En mi base de crisis históricas está" : `En mi base tengo ${cr.length} crisis históricas, y las más severas son`} ${lista(top.map(c => `${c.nombre} (${c.anio_inicio}${c.anio_fin && c.anio_fin !== c.anio_inicio ? `-${c.anio_fin}` : ""}, severidad ${c.severidad}/10)`))}.`);
+  } else if (!p.length) p.push("Ahora no tengo a mano la base de crisis históricas.");
+  p.push(R.pick([
+    "Comparar con una crisis pasada sirve de contexto, no de pronóstico.",
+    "Nada de esto anticipa una crisis: dice cómo están hoy los números.",
+  ]));
+  const pa = (d.paises || [])[0];
+  return { texto: p.join(" "), oferta: pa ? { intencion: "opinion", tickers: [pa.tk] } : null };
 };
 
 C.saludo = (it, ev, R, op) => {
