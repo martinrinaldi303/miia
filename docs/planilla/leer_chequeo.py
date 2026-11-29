@@ -199,6 +199,30 @@ def leer(texto):
             r24[1] if r24 else None, r24[2] if r24 else None,
             int(cola) if cola is not None else None, int(swap) if swap is not None else None,
             round(swc / 1024) if swc is not None else None, nota])
+    # ── Sostenibilidad (29-nov-2026) ────────────────────────
+    # La línea que imprime la sección 10 de miia_check.sh (rank IC) al final.
+    sj = re.search(r"--- sostenibilidad \(json\)\s*\n(\{.*\})", texto)
+    if sj:
+        try:
+            s = json.loads(sj.group(1))
+        except json.JSONDecodeError:
+            s = {}
+        if s.get("ic") is not None:
+            avisos = []
+            if s.get("pendiente_t") is not None and s["pendiente_t"] < -2:
+                avisos.append("el IC BAJA con el tiempo fuera del ruido")
+            if s.get("corr_mercado") is not None and abs(s["corr_mercado"]) > 0.3:
+                avisos.append("el IC sigue al mercado (beta)")
+            if s.get("top3") is not None and s["top3"] > 0.6:
+                avisos.append("concentrada en 3 instrumentos")
+            nota = "[automática]" + (" ⚠️ " + "; ".join(avisos) + "." if avisos else "")
+            filas["Sostenibilidad"] = [[
+                fecha, s.get("ic"), s.get("mde"), s.get("ruedas"), s.get("bloques_pos"), s.get("bloques"),
+                s.get("ultimo_bloque"), s.get("pendiente_20"), s.get("pendiente_t"), s.get("alcista"),
+                s.get("lateral"), s.get("bajista"), s.get("sube"), s.get("baja"), s.get("corr_mercado"),
+                s.get("loo_min"), s.get("top3"), s.get("a_favor"), s.get("instrumentos"),
+                s.get("h10"), s.get("h11"), s.get("h12"), s.get("h13"), s.get("h14"),
+                s.get("lunes"), s.get("resto"), s.get("ruedas_incompletas"), s.get("desde"), nota]]
     return {k: v for k, v in filas.items() if v}
 
 
@@ -275,6 +299,24 @@ def probar():
     chk(leer(abierto)["Corte"][0][7] == 0.75, "en rueda, % BUY de la muestra: 30 de 40 = 75 %")
     cet = texto.replace("21:37:19 CEST", "20:37:19 CET")
     chk(leer(cet)["Pesos"][0][0] == "2026-10-04 16:37", "después del 25-oct el server dice CET: misma hora ART")
+    # Sostenibilidad: la línea real que da la sección 10 de miia_check.sh sobre el backup del 24-nov.
+    sost = ('{"desde": "2026-10-12", "ruedas": 31, "ventanas": 155, "ic": 0.0415, "mde": 0.0613, "t": 1.3843, '
+            '"bloques": 2, "bloques_pos": 2, "ultimo_bloque": 0.0796, "pendiente_20": 0.05, "pendiente_t": 0.7393, '
+            '"alcista": null, "lateral": 0.0332, "bajista": 0.0527, "sube": 0.0192, "baja": 0.0626, '
+            '"corr_mercado": 0.0541, "loo_min": 0.0369, "top3": 0.3469, "a_favor": 35, "instrumentos": 50, '
+            '"h10": 0.0516, "h11": 0.031, "h12": 0.0786, "h13": 0.0281, "h14": 0.0184, "lunes": -0.0194, '
+            '"resto": 0.0593, "ruedas_incompletas": 0}')
+    con_s = texto_extra.replace("══════ FIN ══════", "--- sostenibilidad (json)\n" + sost + "\n══════ FIN ══════")
+    fs = leer(con_s).get("Sostenibilidad", [[]])[0]
+    chk(len(fs) == 29 and fs[1:4] == [0.0415, 0.0613, 31] and fs[19:23] == [0.0516, 0.031, 0.0786, 0.0281]
+        and fs[27] == "2026-10-12" and fs[28] == "[automática]",
+        "sostenibilidad: 29 valores en el orden de la hoja, sin avisos")
+    malo = sost.replace('"pendiente_t": 0.7393', '"pendiente_t": -2.5').replace('"top3": 0.3469', '"top3": 0.7')
+    fm = leer(texto_extra.replace("══════ FIN ══════", "--- sostenibilidad (json)\n" + malo + "\n══════ FIN ══════"))
+    chk("BAJA" in fm["Sostenibilidad"][0][28] and "concentrada" in fm["Sostenibilidad"][0][28],
+        "sostenibilidad: la nota avisa pendiente negativa y concentración")
+    sin_dato = texto_extra.replace("══════ FIN ══════", '--- sostenibilidad (json)\n{"error": "no hay ventanas"}\n══════ FIN ══════')
+    chk("Sostenibilidad" not in leer(sin_dato), "sostenibilidad con error: no inventa una fila")
     print(f"\n   {ok} de {total}")
     return 0 if ok == total else 1
 

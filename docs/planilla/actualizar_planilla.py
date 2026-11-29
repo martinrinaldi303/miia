@@ -21,7 +21,11 @@
 #                  chatbot_mb, uptime_dias, "nota"]],
 #    "Corte": [["2026-10-13 16:30", rank_ic, ic_min_detectable, ventanas, desvio,
 #               "si"/"no", modo, pct_buy, rep23_ej, rep23_rep, rep24_ej, rep24_rep,
-#               cola_class30, swap_mb, swap_cache_mb, "nota"]]}
+#               cola_class30, swap_mb, swap_cache_mb, "nota"]],
+#    "Sostenibilidad": [["2026-11-30 17:30", ic, mde, ruedas, bloques_pos, bloques, ultimo_bloque,
+#               pendiente_20, pendiente_t, alcista, lateral, bajista, sube, baja, corr_mercado,
+#               loo_min, top3, a_favor, instrumentos, h10, h11, h12, h13, h14, lunes, resto,
+#               ruedas_incompletas, "desde", "nota"]]}
 # La conversión automática desde un chequeo la hace docs/planilla/leer_chequeo.py.
 # Sin las columnas calculadas (etiqueta, suma control, ruido -, referencia 0,5):
 # esas las arma el script. Porcentajes como fracción (0.25). null = sin dato.
@@ -116,6 +120,33 @@ HOJAS = {
              "lee SIEMPRE contra su banda: mientras quede adentro, no hay ventaja demostrable. '% BUY' es de "
              "los 5 minutos de muestra, no del día: con el ranking tiene que rondar 50 %. La cola de class30 "
              "tiene que quedar en 200 o menos después del corte; antes crecía ~15.000 por rueda.",
+    ),
+    # Agregada el 29-nov-2026 (decidido por Martín): ¿la ventaja chica se SOSTIENE?
+    # La llena la línea «--- sostenibilidad (json)» de la sección 10 de miia_check.sh
+    # (bloque en docs/planilla/miia_check_rank_ic.sh). Criterio en CLAUDE.md, parte 3.
+    "Sostenibilidad": dict(
+        titulo="MIIA - ¿la ventaja se sostiene? (rank IC por hora, por tiempo, régimen, amplitud, hora y cortes)",
+        tabla="TablaSostenibilidad",
+        headers=["fecha y hora", "etiqueta", "rank IC por hora", "IC min. detectable +", "IC min. detectable -",
+                 "ruedas", "bloques positivos", "bloques de 20", "IC ultimo bloque", "pendiente cada 20 ruedas",
+                 "t pendiente", "IC reg. alcista", "IC reg. lateral", "IC reg. bajista", "IC dias suba",
+                 "IC dias baja", "corr. con mercado", "IC sin el que mas aporta", "top 3 explican",
+                 "instr. a favor", "instrumentos", "IC 10 h", "IC 11 h", "IC 12 h", "IC 13 h", "IC 14 h",
+                 "IC lunes", "IC mar-vie", "ruedas incompletas", "desde", "nota"],
+        anchos=[17, 14, 11, 12, 12, 8, 10, 10, 11, 12, 10, 10, 10, 10, 10, 10, 11, 13, 10, 10, 10,
+                9, 9, 9, 9, 9, 9, 10, 11, 11, 50],
+        fmts=[FMT_FECHA, None, "0.0000", "0.0000", "0.0000", FMT_INT, FMT_INT, FMT_INT, "0.0000", "0.0000",
+              "0.00", "0.0000", "0.0000", "0.0000", "0.0000", "0.0000", "0.000", "0.0000", FMT_PCT, FMT_INT,
+              FMT_INT, "0.0000", "0.0000", "0.0000", "0.0000", "0.0000", "0.0000", "0.0000", FMT_INT, None, None],
+        calc={2: ETIQUETA, 5: '=IF(D{i}="","",-D{i})'},
+        entrada=[1, 3, 4] + list(range(6, 32)),
+        nota="Fuente: sección 10 de miia_check.sh, la del chequeo diario (sólo lee la base, misma vara que el "
+             "endpoint). Se sostiene si: la mayoría de los bloques de 20 ruedas da positivo y la pendiente no "
+             "es negativa fuera del ruido (t < -2); no depende de un régimen ni de los días de suba; sacar el "
+             "instrumento que más aporta no la mata y los 3 mejores no explican más del 60 %; no es una sola "
+             "hora; los lunes (después del reinicio de class44) no se caen. La correlación con el mercado "
+             "arriba de 0,3 es beta, no selección. Con pocas ruedas todo queda dentro del ruido: se lee en la "
+             "fecha fijada en la hoja Corte, una vez.",
     ),
     "Recursos": dict(
         titulo="MIIA - memoria del server (la VPS tiene 11,7 GB)",
@@ -289,6 +320,13 @@ def construir(dest, datos):
         elif nombre == "Corte":
             grafico(ws, "Rank IC contra lo mínimo detectable", [(4, 5), (3, 3)], fin, "T3", "rank IC",
                     alto=11, fmt_y="0.000")
+        elif nombre == "Sostenibilidad":
+            grafico(ws, "Rank IC por hora contra lo mínimo detectable", [(4, 5), (3, 3)], fin, "AG3",
+                    "rank IC", alto=11, fmt_y="0.000")
+            grafico(ws, "IC por hora de entrada (¿es de todas las horas?)", [(22, 26)], fin, "AG26",
+                    "rank IC", alto=9, fmt_y="0.000")
+            grafico(ws, "Días de suba contra días de baja (¿es beta?)", [(15, 16)], fin, "AG45",
+                    "rank IC", alto=9, fmt_y="0.000")
         else:
             grafico(ws, "RAM del server contra la alarma del 85%", [(3, 3), (5, 5)], fin, "O3",
                     "fracción de 11,7 GB", 0, 1, 11, "0%")
