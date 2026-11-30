@@ -283,8 +283,12 @@ seccion("7 · Guardas de regresión sobre class25B");
     c.includes("slice(-LLM_LOCAL_TURNOS)") && c.includes("LLM_LOCAL_CHARS_TURNO"),
     "cada turno viejo se paga a 24,7 ms por token dentro del prompt");
   chequear("el camino de Gemini sigue INTACTO debajo",
-    (c.match(/geminiModel\.generateContent\(\{/g) || []).length === 3,
-    "las 3 llamadas originales siguen ahí (la de charla envuelta en Promise.race con tope de 9 s): `MIIA_LLM=gemini` es la reversa");
+    // 29-nov-2026: la de charla rota entre los modelos de GEMINI_MODELS_FALLBACK
+    // (`modelo.generateContent`), con el mismo tope de 9 s repartido entre ellos.
+    (c.match(/geminiModel\.generateContent\(\{/g) || []).length === 2
+    && c.includes("const _pedirGemini = (modelo) => modelo.generateContent({")
+    && c.includes("const _candidatos = _geminiCandidatos();") && c.includes("GEMINI_CHARLA_TIMEOUT_MS - (Date.now() - _t0)"),
+    "las 2 llamadas originales y la de charla, que rota de modelo dentro del tope de 9 s: `MIIA_LLM=gemini` es la reversa");
   chequear("Gemini sigue condicionado al router (no se llama a ciegas)",
     c.includes("if (!LLM_USA_GEMINI || !_geminiReady()) return null;")
     && c.includes("return hayGemini ? await correrGemini() : null;"),
@@ -563,8 +567,8 @@ seccion("10 · La cadena de motores de la charla, corrida (13-nov)");
   const i0 = fuente.indexOf("async function _geminiMultiTurno(");
   const cuerpo = fuente.slice(i0, fuente.indexOf("\n}\n", i0) + 3);
   const crypto = await import("node:crypto");
-  function armar({ gemini, local, deepseek = null }) {
-    const st = { cache: new Map(), llamadasG: 0, llamadasL: 0, llamadasD: 0, abortosD: 0, cfgs: [], errores: [], sinThinking: false, descartadas: 0 };
+  function armar({ gemini, local, deepseek = null, respaldo = null }) {
+    const st = { cache: new Map(), llamadasG: 0, llamadasL: 0, llamadasD: 0, llamadasR: 0, abortosD: 0, cfgs: [], errores: [], sinThinking: false, descartadas: 0 };
     const env = {
       LLM_USA_LOCAL: true, LLM_USA_GEMINI: false, LLM_LOCAL_TURNOS: 2, LLM_LOCAL_CHARS_TURNO: 250, LLM_CHARLA_TURNOS: 1, LLM_CHARLA_CHARS_TURNO: 160,
       LLM_CHARLA_MAX_TOKENS: 56, LLM_LOCAL_MAX_TOKENS: 56, LLM_CHARLA_TIMEOUT_MS: 12000, LLM_CHARLA_TIMEOUT_SERIE_MS: 12000, CHARLA_EN_CARRERA: true, GEMINI_CHARLA_TIMEOUT_MS: 200,
@@ -575,6 +579,12 @@ seccion("10 · La cadena de motores de la charla, corrida (13-nov)");
               if (o.signal) o.signal.addEventListener("abort", () => st.abortosD++, { once: true });
               return deepseek(o); } },
       geminiModel: { generateContent: req => { st.llamadasG++; st.cfgs.push(req.generationConfig); return gemini(req); } },
+      // Rotación de modelos (29-nov-2026): con `respaldo`, un segundo modelo falso.
+      _geminiModeloActual: "principal", _geminiPausaModelo: new Map(),
+      _geminiCandidatos: () => respaldo ? ["principal", "respaldo"] : ["principal"],
+      _geminiModeloPorNombre: n => n === "respaldo"
+        ? { generateContent: req => { st.llamadasR++; return respaldo(req); } } : env.geminiModel,
+      GEMINI_RETRY_MS: 1800000, GEMINI_RETRY_MAX_MS: 21600000, GEMINI_503_RETRY_MS: 45000,
       _geminiReady: () => true, log: () => {},
       _geminiCacheGet: k => st.cache.get(k) ?? null, _geminiCacheSet: (k, v) => st.cache.set(k, v),
       promptCharla: () => "PROMPT", _buildAdvisorPrompt: () => "P", _buildAdvisorPromptLocal: () => "P",
@@ -613,6 +623,13 @@ seccion("10 · La cadena de motores de la charla, corrida (13-nov)");
     chequear("400 por thinkingConfig → reintenta sin él y contesta Gemini",
       r?.motor === "gemini" && st.llamadasG === 2 && !st.cfgs[1].thinkingConfig && st.errores.length === 0);
     chequear("y queda recordado para las próximas", st.sinThinking === true); }
+  // Rotación (29-nov-2026): el modelo principal da 503 → contesta el de respaldo,
+  // sin pausa general de Gemini y sin caer en Ollama.
+  { const { st, correr } = armar({ gemini: async () => { const e = new Error("[503 Service Unavailable] high demand"); e.status = 503; throw e; },
+                                 respaldo: async () => resp("Contesta el modelo de respaldo."), local: localOk("no debería") });
+    const r = await correr("hola", ctx, [], true, opts);
+    chequear("503 del modelo principal → contesta el de respaldo (rotación)",
+      r?.motor === "gemini" && r.texto === "Contesta el modelo de respaldo." && st.llamadasG === 1 && st.llamadasR === 1 && st.errores.length === 0); }
   { const { st, correr } = armar({ gemini: async () => { const e = new Error("[400 Bad Request] API key not valid"); e.status = 400; throw e; },
                                  local: localOk("La del local.") });
     const r = await correr("hola", ctx, [], true, opts);

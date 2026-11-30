@@ -188,3 +188,26 @@ export function analizarRegimen(filas) {
 
 // Titulares que hablan de default o crisis (el filtro también se usa en SQL).
 export const REGEX_CRISIS_SQL = "default|impago|crisis|recession|recesi|devalu|bailout|rescate|imf|fmi|downgrade|rebaja de calificaci|sovereign debt|deuda soberana|hyperinflation|hiperinflaci|capital controls|cepo";
+
+// ── Tensión del mercado (29-nov-2026) ─────────────────────────────────────
+// Reemplaza en el chat al «riesgo global» de class25A, que es 1 − la confianza
+// de las redes: medido el 29-nov sobre 10.000 señales, media 0,76-0,81 con
+// desvío 0,02-0,07 (81 % de los valores en 0,8), pase lo que pase en el
+// mercado. Esto sí es del mercado: la volatilidad de la canasta equiponderada
+// en las últimas 20 ruedas, comparada con la de todas las sesiones guardadas.
+// pct = fracción de sesiones con volatilidad menor o igual a la de hoy (0-1).
+export const TENSION_VENTANA = 20;
+export function tensionMercado(filas, ventana = TENSION_VENTANA) {
+  const r = (filas || []).map(x => Number(x?.retorno_dia_pct)).filter(isFinite);
+  if (r.length < ventana * 2) return null;
+  const vols = [];
+  for (let i = ventana; i <= r.length; i++) {
+    const w = r.slice(i - ventana, i);
+    const m = w.reduce((a, b) => a + b, 0) / w.length;
+    vols.push(Math.sqrt(w.reduce((a, b) => a + (b - m) ** 2, 0) / (w.length - 1)) * Math.sqrt(252));
+  }
+  const hoy = vols[vols.length - 1];
+  const pct = vols.filter(v => v <= hoy).length / vols.length;
+  return { vol: hoy, pct, n: vols.length, sesiones: r.length,
+           nivel: pct > 2 / 3 ? "alta" : pct > 1 / 3 ? "media" : "baja" };
+}

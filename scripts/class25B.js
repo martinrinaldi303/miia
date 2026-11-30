@@ -68,7 +68,7 @@ import { armarPanel, evidencia as chatEvidencia, validarRespuesta, estadoNYSE } 
 import { redactar as chatRedactar, redactarPortfolio, promptCharla, firmaCharla, TEMA_SERIO } from "./chat_redactor.js";
 import { normalizarPortfolio, evaluarPortfolio, redactarMiPortfolio, veredictoPortfolio } from "./chat_portfolio.js";
 import { INDICADORES as PAIS_INDICADORES, urlBancoMundial, parsearBancoMundial,
-         REGEX_CRISIS_SQL as CHAT_REGEX_CRISIS } from "./chat_paises.js";   // 29-nov-2026: crisis y economía por país
+         REGEX_CRISIS_SQL as CHAT_REGEX_CRISIS, tensionMercado } from "./chat_paises.js";   // 29-nov-2026: crisis y economía por país
 import { normalizarEntrada as portsNormalizarEntrada, slot as portsSlot, agregar as portsAgregar, reemplazar as portsReemplazar,
          actualizarActivo as portsActualizarActivo, activar as portsActivar, borrar as portsBorrar, activoDe as portsActivo,
          resumen as portsResumen, entenderComando as portsComando, elegirReemplazo as portsElegirReemplazo,
@@ -1059,6 +1059,33 @@ const GEMINI_MODELS_FALLBACK = [...new Set([
 ])];
 
 let geminiModel = null;
+// Rotación de modelos (29-nov-2026, pedido de Martín): la lista de respaldo se
+// probaba SÓLO al arrancar. Si gemini-3.8-flash quedaba elegido y después daba
+// 503 («alta demanda»), class25B lo pausaba 45 s y volvía al MISMO modelo, y en
+// el medio contestaba gemma3:1b. Ahora, si un modelo no responde, la misma
+// pregunta pasa al siguiente de GEMINI_MODELS_FALLBACK; el que contesta queda
+// como activo. Cada modelo se pausa por su cuenta; la pausa general es sólo si
+// fallan todos. Reversa: CLASS25B_GEMINI_ROTAR=0.
+const GEMINI_ROTAR = String(process.env.CLASS25B_GEMINI_ROTAR ?? "1") !== "0";
+let _geminiModeloActual = null;          // nombre del modelo de `geminiModel`
+let _geminiApiVer = "v1";
+const _geminiPausaModelo = new Map();    // nombre → pausado hasta (ms)
+const _geminiModelos = new Map();        // nombre → GenerativeModel ya armado
+function _geminiModeloPorNombre(nombre) {
+  if (nombre === _geminiModeloActual && geminiModel) return geminiModel;
+  if (!_geminiModelos.has(nombre)) {
+    _geminiModelos.set(nombre, new GoogleGenerativeAI(GEMINI_API_KEY, { apiVersion: _geminiApiVer })
+      .getGenerativeModel({ model: nombre }));
+  }
+  return _geminiModelos.get(nombre);
+}
+function _geminiCandidatos() {
+  const ahora = Date.now();
+  if (!GEMINI_ROTAR) return _geminiModeloActual ? [_geminiModeloActual] : [];
+  return [_geminiModeloActual, ...GEMINI_MODELS_FALLBACK]
+    .filter((m, i, a) => m && a.indexOf(m) === i)
+    .filter(m => !(_geminiPausaModelo.get(m) > ahora));
+}
 // Tope DURO de la prueba de arranque (8-nov-2026). Era un `await` sin límite, ANTES del
 // `subscribe` de Redis: con el Gemini gratis sobrecargado (503, «alta demanda») cada
 // prueba se colgaba y class25B tardaba 2 min 23 s en escuchar — sin chat y sin escribir
@@ -1088,7 +1115,7 @@ if (GEMINI_API_KEY_VALID) {
             contents: [{ role: "user", parts: [{ text: "hola" }] }],
             generationConfig: { maxOutputTokens: 5 }
           }));
-          geminiModel = candidate;
+          geminiModel = candidate; _geminiModeloActual = modelName; _geminiApiVer = apiVer;
           console.log(`[class25B] ✅ Gemini conectado: ${modelName} (${apiVer})`);
           break;
         } catch (e) {
@@ -1104,7 +1131,7 @@ if (GEMINI_API_KEY_VALID) {
           }
           // Error distinto (ej: 500, network) → probablemente transitorio, usar igual.
           const genAI2 = new GoogleGenerativeAI(GEMINI_API_KEY, { apiVersion: apiVer });
-          geminiModel = genAI2.getGenerativeModel({ model: modelName });
+          geminiModel = genAI2.getGenerativeModel({ model: modelName }); _geminiModeloActual = modelName; _geminiApiVer = apiVer;
           console.log(`[class25B] ✅ Gemini configurado: ${modelName} (${apiVer}) — error inicial: ${e.message?.slice(0,50)}`);
           break;
         }
@@ -1121,6 +1148,7 @@ if (GEMINI_API_KEY_VALID) {
   if (!geminiModel && _fallbackModel) {
     const genAI3 = new GoogleGenerativeAI(GEMINI_API_KEY, { apiVersion: _fallbackModel.apiVer });
     geminiModel = genAI3.getGenerativeModel({ model: _fallbackModel.modelName });
+    _geminiModeloActual = _fallbackModel.modelName; _geminiApiVer = _fallbackModel.apiVer;
     console.log(`[class25B] ⚠️ Gemini configurado en modo optimista: ${_fallbackModel.modelName} (${_fallbackModel.apiVer}) — todos los modelos dieron 404/429 al probar`);
   }
   if (!geminiModel) {
@@ -2433,7 +2461,7 @@ async function _construirContextoCompleto(texto = "") {
     portfolios:   [],
     decisiones:   [],
     señalesFeed:  [],
-    riesgoGlobal: historialRiesgo[historialRiesgo.length - 1] ?? 0.5,
+    riesgoGlobal: _riesgoMercado() ?? 0.5,   // 29-nov-2026: tensión del mercado, no la confianza de las redes
     alertas:      alertasActivas,
     senalesHist:  historialSenales.slice(-5),
     cognitiva:    memoriaCognitiva.length,
@@ -3169,29 +3197,61 @@ async function _geminiMultiTurno(texto, ctx, historial = [], bypassGrace = false
       // Gemini no atendía», 7-nov) contesta 400, y ese 400 pausaba Gemini 30 min
       // en CADA charla. Si el 400 habla del thinking se reintenta UNA vez sin él,
       // dentro del mismo tope de 9 s, y queda recordado (13-nov-2026).
-      const _pedirGemini = () => geminiModel.generateContent({
+      const _pedirGemini = (modelo) => modelo.generateContent({
         contents,
         generationConfig: _geminiSinThinking
           ? { maxOutputTokens: 700, temperature: 0.80 }
           : { maxOutputTokens: 700, temperature: 0.80, thinkingConfig: { thinkingBudget: 0 } }
       });
-      const _pGemini = _pedirGemini().catch(e => {
+      const _pedirConThinking = (modelo) => _pedirGemini(modelo).catch(e => {
         const code = Number(e?.status || e?.message?.match(/\[(\d+)/)?.[1] || 0);
         if (!_geminiSinThinking && code === 400 && /thinking|budget/i.test(String(e?.message || ""))) {
           _geminiSinThinking = true;
           log(`⚠️ Gemini rechazó thinkingConfig (400): se reintenta sin él y queda así`, "warn");
-          return _pedirGemini();
+          return _pedirGemini(modelo);
         }
         throw e;
       });
-      const result = charla
-        ? await Promise.race([
-            _pGemini,
-            new Promise((_, rej) => setTimeout(
-              () => rej(new Error(`[503] gemini timeout charla (${GEMINI_CHARLA_TIMEOUT_MS} ms)`)),
-              GEMINI_CHARLA_TIMEOUT_MS)),
-          ])
-        : await _pGemini;
+      // Rotación (29-nov-2026): se prueban los modelos de a uno, dentro del MISMO
+      // tope total de la charla. Un 503 suele volver en menos de 1 s, así que el
+      // siguiente modelo tiene tiempo; un cuelgue se corta en su parte del tope.
+      const _candidatos = _geminiCandidatos();
+      if (!_candidatos.length) throw new Error("[503] todos los modelos Gemini en pausa");
+      const _t0 = Date.now();
+      let result = null, _ultimoError = null;
+      for (let _i = 0; _i < _candidatos.length; _i++) {
+        const _nombre = _candidatos[_i];
+        const _restante = GEMINI_CHARLA_TIMEOUT_MS - (Date.now() - _t0);
+        // El primero se intenta siempre; los siguientes, si queda tiempo útil.
+        if (charla && _i > 0 && _restante < Math.min(1500, GEMINI_CHARLA_TIMEOUT_MS / 6)) break;
+        const _tope = Math.max(Math.min(3000, _restante), Math.floor(_restante / (_candidatos.length - _i)));
+        const _modelo = _geminiModeloPorNombre(_nombre);
+        try {
+          result = charla
+            ? await Promise.race([
+                _pedirConThinking(_modelo),
+                new Promise((_, rej) => setTimeout(
+                  () => rej(new Error(`[503] gemini timeout charla (${_tope} ms)`)), _tope)),
+              ])
+            : await _pedirConThinking(_modelo);
+          if (_nombre !== _geminiModeloActual) {
+            log(`🔀 Gemini: ${_geminiModeloActual || "ninguno"} no respondía, queda activo ${_nombre}`, "warn");
+            geminiModel = _modelo; _geminiModeloActual = _nombre;
+          }
+          _geminiPausaModelo.delete(_nombre);
+          break;
+        } catch (e) {
+          _ultimoError = e;
+          const code = Number(e?.status || e?.message?.match(/\[(\d+)/)?.[1] || 0);
+          // 400/401/403: es la clave o el pedido, no el modelo → no sirve rotar.
+          if ([400, 401, 403].includes(code)) break;
+          const pausa = code === 429 ? GEMINI_RETRY_MS : code === 404 ? GEMINI_RETRY_MAX_MS : GEMINI_503_RETRY_MS;
+          _geminiPausaModelo.set(_nombre, Date.now() + pausa);
+          log(`⏸ Gemini ${_nombre} no respondió (${code || "red"})${_i + 1 < _candidatos.length ? ", pruebo el siguiente" : ""}`, "warn");
+        }
+      }
+      // Ninguno contestó: recién ahí la pausa general de siempre.
+      if (!result) throw (_ultimoError || new Error("[503] gemini sin tiempo para rotar"));
       // `text()` TIRA si la respuesta vino bloqueada (p. ej. SAFETY): eso no es
       // una falla de Gemini que haya que pausar, es una respuesta vacía, y el
       // siguiente motor puede contestar.
@@ -3664,6 +3724,16 @@ async function _chatRegimenHist() {
     return filas;
   } catch (_) { return _chatRegimenCache.datos || []; }
 }
+// La tensión del mercado para los caminos que no pasan por armarPanel (el
+// contexto del motor de lenguaje, las respuestas viejas): del último régimen
+// leído. Se refresca sola cada 30 min.
+function _riesgoMercado() {
+  const t = tensionMercado(_chatRegimenCache.datos || []);
+  return t ? t.pct : null;
+}
+setTimeout(() => _chatRegimenHist().catch(() => {}), 30_000).unref?.();
+setInterval(() => _chatRegimenHist().catch(() => {}), 30 * 60_000).unref?.();
+
 // Titulares de la última semana que hablan de default o crisis, por ticker.
 async function _chatNoticiasCrisis(tickers) {
   const tks = [...new Set(tickers.map(t => String(t).toUpperCase()).filter(t => _UNIVERSO_SET.has(t)))].slice(0, 3);
@@ -3733,12 +3803,12 @@ async function _chatPanel(it, msg, nombre) {
                ...(it.grupo?.tickers || []), ...(it.tema?.tickers || [])];
   let noticias = { sent: {}, titulares: {} };
   if (it.intencion === "noticias") noticias = await _chatNoticias(tks);
-  let crisis = [], regimenHist = [], noticiasCrisis = {};
+  let crisis = [], noticiasCrisis = {};
+  const regimenHist = await _chatRegimenHist();   // caché de 30 min: la tensión la usan todas las respuestas
   if (it.intencion === "crisis") {
-    [crisis, regimenHist, noticiasCrisis] = await Promise.all([
+    [crisis, noticiasCrisis] = await Promise.all([
       dbQuery(`SELECT nombre, anio_inicio, anio_fin, tipo, severidad
         FROM crisis_events ORDER BY severidad DESC, anio_inicio DESC LIMIT 8`).then(_rows).catch(() => []),
-      _chatRegimenHist(),
       _chatNoticiasCrisis(tks),
     ]);
   }
@@ -3749,7 +3819,10 @@ async function _chatPanel(it, msg, nombre) {
   return armarPanel({
     ahora, instrumentos: INSTRUMENTOS,
     cotizaciones: Object.fromEntries(_chatCotiz), ranking, amplitud: _chatAmplitud.slice(),
-    riesgo: historialRiesgo.length ? historialRiesgo[historialRiesgo.length - 1] : null,
+    // 29-nov-2026: el «riesgo global» de class25A (1 − la confianza de las
+    // redes, clavado en ~0,8) ya no va al chat: armarPanel calcula la tensión
+    // del mercado con regimenHist.
+    riesgo: null, regimenHist,
     sentimiento: { ..._chatDeCache(_chatCtx.sent), ...noticias.sent },
     lstm: _chatDeCache(_chatCtx.lstm),
     riesgoActivo: _chatDeCache(_chatCtx.riesgo),
@@ -3762,7 +3835,8 @@ async function _chatPanel(it, msg, nombre) {
 
 // Lo que se recuerda de la charla para seguir el hilo («¿y el riesgo?»).
 const _CHAT_TEMAS = new Set(["opinion", "senal", "porque", "riesgo", "precio", "noticias",
-                             "comparar", "ranking", "patron", "resumen", "regimen", "mi_portfolio", "concepto"]);
+                             "comparar", "ranking", "patron", "resumen", "regimen", "mi_portfolio", "concepto",
+                             "crisis"]);   // 29-nov-2026: «¿y cómo está hoy?» después de una crisis de país
 
 // ── El portafolio de cada usuario (4-nov-2026) ───────────────────────────
 // La sesión de class25B dura 30 min y la web abre una nueva en cada recarga,
@@ -4504,7 +4578,7 @@ async function procesarInputHumano(msg) {
         // Dejar que el flujo normal lo maneje (no interceptar)
       } else {
         // Continuación de conversación general
-        const riesgo = Math.round((historialRiesgo[historialRiesgo.length - 1] ?? 0.5) * 100);
+        const riesgo = Math.round((_riesgoMercado() ?? 0.5) * 100);
         const riesgoLbl = riesgo > 65 ? "MODERADO-ALTO" : riesgo > 40 ? "MODERADO" : "BAJO";
         const nombre = nombreUsuario ? `, ${nombreUsuario}` : "";
         await _publicarRespuesta(

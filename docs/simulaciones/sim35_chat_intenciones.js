@@ -557,7 +557,8 @@ seccion("12 · Las capturas del 13-nov: preguntas que el chat no contestaba");
   const conc = rd("Como te persistía eres consiente de ti Misma ?");
   chequear("«¿eres consciente…?» contesta la pregunta (respaldo propio)", /conscien|conciencia/i.test(conc) && /Mart[ií]n/.test(conc) && !RESPALDO.test(conc), conc.slice(0, 60));
   const mag = rd("Es mucho en términos de mercado ?");
-  chequear("«¿Es mucho…?» da el riesgo con su escala", /72%/.test(mag) && /escala va de 0 a 100%/.test(mag) && /es mucho/.test(mag), mag.slice(0, 70));
+  // 29-nov-2026: el «riesgo global» pasó a ser la tensión del mercado, leída por tercios.
+  chequear("«¿Es mucho…?» da la tensión con su escala", /tensi[oó]n del mercado est[aá] alta/.test(mag) && /por tercios/.test(mag) && /es mucha/i.test(mag), mag.slice(0, 70));
 
   // El validador de la charla deja nombrar un ETF como EJEMPLO…
   const evL = E.evidencia(cl("Qué es un ETFs"), P);

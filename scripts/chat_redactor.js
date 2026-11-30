@@ -63,6 +63,20 @@ function peerDe(v) {
 function enRueda(ev) { return !!ev.datos.mercado?.abierto; }
 function diaTxt(ev) { return enRueda(ev) ? "hoy" : "en la última rueda"; }
 
+// La tensión del mercado (29-nov-2026): reemplaza al «riesgo global X%», que
+// era la confianza de las redes dada vuelta y estaba clavado en ~0,8.
+const _NIVEL_T = { alto: "alta", moderado: "media", bajo: "baja" };
+function tensionTxt(d, corto = false) {
+  if (!d || d.riesgo == null) return null;
+  const niv = _NIVEL_T[d.nivel] || d.tension?.nivel || "media";
+  const t = d.tension;
+  if (!t || corto) return `la tensión del mercado está ${niv}`;
+  const pos = t.pct >= 0.99 ? `la más alta de las ${t.n} sesiones que tengo guardadas`
+    : t.pct <= 1 / t.n + 1e-9 ? `la más baja de las ${t.n} sesiones que tengo guardadas`
+    : `más que en el ${Math.round(t.pct * 100)}% de las ${t.n} sesiones que tengo guardadas`;
+  return `la tensión del mercado está ${niv}: la canasta de los ${d.hoy?.n || 50} se mueve ${num(t.vol, 0)}% anual en las últimas 20 ruedas, ${pos}`;
+}
+
 // ── Frases sobre un instrumento ───────────────────────────────────────────
 function fraseRank(v, R) {
   const r = v.rank; if (!r) return null;
@@ -259,7 +273,7 @@ C.riesgo = (it, ev, R, op) => {
         `El riesgo de ${v.tk} es ${(r.nivel || "moderado").toUpperCase()}: volatilidad ${num(r.vol, 0)}% anual y una caída máxima de ${num(r.dd, 0)}% en los últimos 60 días${r.indice != null ? ` (índice ${Math.round(r.indice)}/100)` : ""}.`,
         `${v.tk} tiene un riesgo ${r.nivel || "moderado"}: se mueve con una volatilidad de ${num(r.vol, 0)}% anual y en 60 días llegó a caer ${num(r.dd, 0)}% desde su máximo${r.indice != null ? ` (índice ${Math.round(r.indice)}/100)` : ""}.`,
       ])];
-      if (ev.datos.riesgo != null) p.push(`Es distinto del riesgo global del mercado, que está en ${Math.round(ev.datos.riesgo * 100)}% (${ev.datos.nivel}).`);
+      if (ev.datos.riesgo != null) p.push(`Es distinto de cómo está el mercado en general: ${tensionTxt(ev.datos, true)}.`);
       if (v.hoy) p.push(`${cap(diaTxt(ev))} va ${pct(v.hoy.cambio)}.`);
       p.push(R.pick(["Es lo que el activo hizo, no un pronóstico.", "Mide el pasado reciente, no lo que va a pasar."]));
       return { texto: p.join(" ") };
@@ -268,23 +282,22 @@ C.riesgo = (it, ev, R, op) => {
     const p = [`La medición de volatilidad de 60 días de ${v.tk} no la tengo a mano en este momento.`];
     if (v.hoy) p.push(`Lo que sí veo: ${diaTxt(ev)} va ${pct(v.hoy.cambio)}${v.hoy.relativo != null ? ` contra ${pct(v.hoy.mediaUniverso)} del promedio` : ""}.`);
     if (v.rank) p.push(fraseRank(v, R));
-    if (ev.datos.riesgo != null) p.push(`El riesgo global del mercado está en ${Math.round(ev.datos.riesgo * 100)}% (${ev.datos.nivel}).`);
+    if (ev.datos.riesgo != null) p.push(`${cap(tensionTxt(ev.datos))}.`);
     if (it.heredado) p.push(`Si me preguntás «¿qué riesgo tiene ${v.tk}?» te traigo la volatilidad y la caída máxima.`);
     return { texto: p.join(" ") };
   }
   if ((ev.datos.grupos || []).length) return C.opinion(it, ev, R, op);
   // Riesgo del mercado en general.
   const h = ev.datos.hoy, p = [];
-  if (ev.datos.riesgo != null) p.push(R.pick([
-    `El riesgo global del mercado está en ${Math.round(ev.datos.riesgo * 100)}%, un nivel ${ev.datos.nivel}.`,
-    `Ahora mismo mido el riesgo global en ${Math.round(ev.datos.riesgo * 100)}% (${ev.datos.nivel}).`,
-  ]));
   // «¿Es mucho?» (13-nov-2026): la escala, para que el número se pueda leer.
+  // 29-nov-2026: el veredicto va PRIMERO. Esta respuesta viaja como referencia
+  // al motor de lenguaje cortada a ~300 caracteres, y con la tensión adelante el
+  // corte se llevaba la escala y el motor inventaba («se juega con fuego»).
   if (it?.subtipo === "magnitud" && ev.datos.riesgo != null) {
     const r = ev.datos.riesgo;
-    p.push(`La escala va de 0 a 100%: hasta 45% lo leo como bajo, hasta 70% moderado y arriba de 70% alto${r > 0.7 ? ", así que sí, es mucho" : r > 0.45 ? ", así que es un nivel intermedio" : ", así que es poco"}.`);
-    p.push("No es la probabilidad de perder plata: resume qué tan tenso está el mercado en su conjunto (caídas, dispersión entre instrumentos y alertas activas).");
-  }
+    p.push(`${r > 2 / 3 ? "Sí, es mucha" : r > 1 / 3 ? "Es un nivel intermedio" : "No, es poca"}: la leo por tercios de lo que tengo guardado, y ${tensionTxt(ev.datos)}.`);
+    p.push("No es la probabilidad de perder plata: compara cuánto se mueve ahora la canasta con cuánto se movió antes.");
+  } else if (ev.datos.riesgo != null) p.push(`${cap(tensionTxt(ev.datos))}.`);
   if (ev.datos.alertas?.length) p.push(`Hay una alerta activa: ${ev.datos.alertas[0]}.`);
   if (h) {
     p.push(`${cap(diaTxt(ev))} ${h.positivos > h.n / 2 ? "suben" : "bajan"} ${h.positivos > h.n / 2 ? h.positivos : h.negativos} de ${h.n} instrumentos y el promedio da ${pct(h.media)}.`);
@@ -514,7 +527,7 @@ C.resumen = (it, ev, R, op) => {
     "No te voy a decir si es buen momento, porque no doy asesoramiento; lo que sí puedo es mostrarte cómo está el mercado:",
   ]));
   p.push(fraseMercadoEstado(ev.datos.mercado, R));
-  if (ev.datos.riesgo != null) p.push(`El riesgo global está en ${Math.round(ev.datos.riesgo * 100)}% (${ev.datos.nivel}).`);
+  if (ev.datos.riesgo != null) p.push(`${cap(tensionTxt(ev.datos))}.`);
   if (h) {
     p.push(R.pick([
       `${cap(diaTxt(ev))} ${h.positivos >= h.n / 2 ? "suben" : "bajan"} ${h.positivos >= h.n / 2 ? h.positivos : h.negativos} de ${h.n} y el promedio da ${pct(h.media)}.`,
@@ -532,7 +545,7 @@ C.resumen = (it, ev, R, op) => {
 C.regimen = (it, ev, R, op) => {
   const g = ev.datos.regimen;
   if (!g) return C.resumen(it, ev, R, op);
-  return { texto: `Por cómo viene ${enRueda(ev) ? "el día" : "la última rueda"}, lo leería como un mercado ${g.etiqueta}: suben ${g.positivos} de ${g.n}, el promedio es ${pct(g.media)}${g.riesgo != null ? ` y el riesgo global está en ${Math.round(g.riesgo * 100)}%` : ""}. Es una lectura de la rueda, no del ciclo largo: para eso hacen falta semanas de datos, no un día.` };
+  return { texto: `Por cómo viene ${enRueda(ev) ? "el día" : "la última rueda"}, lo leería como un mercado ${g.etiqueta}: suben ${g.positivos} de ${g.n}, el promedio es ${pct(g.media)}${ev.datos.riesgo != null ? `, y ${tensionTxt(ev.datos, true)}` : ""}. Es una lectura de la rueda, no del ciclo largo: para eso hacen falta semanas de datos, no un día.` };
 };
 
 // El rendimiento POR RÉGIMEN (16-nov-2026, pedido de Martín: que el chat cuente
@@ -657,7 +670,7 @@ const DEF = {
   etf: v => `Un ETF es un fondo que cotiza en bolsa como si fuera una acción y replica una canasta: un índice, un sector o un país. Por ejemplo, XLK replica a las tecnológicas de EE.UU. y ARGT al Merval.${v ? ` Hoy XLK va ${pct(v.hoy.cambio)}.` : ""} Los 50 instrumentos que sigo son todos ETFs.`,
   volatilidad: v => `La volatilidad mide cuánto se mueve un precio, para arriba y para abajo. Yo la calculo anualizada con los últimos 60 días: un ETF con 15% es tranquilo y uno con 35% se sacude mucho.${v?.riesgo ? ` ${v.tk}, por ejemplo, tiene ${num(v.riesgo.vol, 0)}%.` : ""}`,
   drawdown: v => `La caída máxima (drawdown) es lo peor que cayó un precio desde un pico hasta un piso en un período. Yo la mido en los últimos 60 días: dice cuánto te habría dolido entrar en el peor momento.${v?.riesgo ? ` La de ${v.tk} es ${num(v.riesgo.dd, 0)}%.` : ""}`,
-  riesgo_global: (v, ev) => `El riesgo global es un índice de 0 a 100% que resume qué tan tenso está el mercado en su conjunto (caídas, dispersión, alertas).${ev.datos.riesgo != null ? ` Ahora está en ${Math.round(ev.datos.riesgo * 100)}% (${ev.datos.nivel}).` : ""} No es el riesgo de un instrumento puntual: ese lo mido con su volatilidad.`,
+  riesgo_global: (v, ev) => `Lo que mido como tensión del mercado compara cuánto se mueve la canasta de los ${ev.datos.hoy?.n || 50} en las últimas 20 ruedas con cuánto se movió en las sesiones que tengo guardadas: en el tercio de arriba es alta, en el de abajo, baja.${ev.datos.riesgo != null ? ` Ahora ${tensionTxt(ev.datos)}.` : ""} No es el riesgo de un instrumento puntual: ese lo mido con su volatilidad.`,
   stop_loss: () => "Un stop-loss es una orden que vende automáticamente si el precio cae hasta un nivel que vos fijás, para limitar la pérdida. Yo no fijo stop-loss por vos: es una decisión de cada inversor según cuánto está dispuesto a perder.",
   horizonte: () => "El horizonte es el plazo en el que se evalúa una señal. Las mías se miden a 24 o 48 horas: pasado ese tiempo, el sistema compara lo que dijo con lo que hizo el precio y aprende del resultado.",
   confianza: () => "La confianza de una señal dice qué tan lejos está el instrumento del medio del ranking: el primero y el último tienen confianza alta, los de mitad de tabla, baja. No es una probabilidad de acierto.",
@@ -770,8 +783,28 @@ function _fraseRegimenMkt(rm, ev, corto = false) {
   if (!corto && rm.n >= 20) out.push(`De las ${rm.n} ruedas que tengo guardadas, ${c.crisis || 0} fueron de crisis y ${c.bajista || 0} bajistas.`);
   return out;
 }
+// «¿Y creés que pase?» después de una crisis (29-nov-2026): no se pronostica;
+// se dan sólo los números que dicen qué tan cerca está, en corto.
+function _crisisPronostico(d, ev, R) {
+  const p = [R.pick([
+    "Si va a pasar no lo puedo saber, y no te lo voy a adivinar: no pronostico crisis.",
+    "Eso no lo sé, y nadie lo sabe con certeza; lo que sí te puedo dar son los números que miran eso.",
+  ])];
+  for (const pa of d.paises || []) {
+    const e = pa.eco;
+    if (e.evaluados) p.push(`De las señales clásicas de tensión de ${pa.nombre}, ${e.alertas.length === 0 ? "no aparece ninguna" : e.alertas.length === 1 ? `aparece una (${e.alertas[0]})` : `aparecen ${e.alertas.length} (${lista(e.alertas)})`} de ${e.evaluados} que miro.`);
+    p.push(pa.titulares.length ? `En los titulares de la semana sobre ${pa.tk} hay ${pa.titulares.length} que hablan de default o crisis.` : `En los titulares de la semana sobre ${pa.tk} no hay nada de default ni de crisis.`);
+    if (pa.caida10 != null) p.push(`Si ${pa.tk} se mueve el próximo mes como en los últimos 60 días, la chance de que termine 10% o más abajo es ${_pctP(pa.caida10)}.`);
+  }
+  const rm = d.regimenMkt;
+  if (rm) p.push(rm.hacia ? `El mercado está en régimen ${_REG_TXT[rm.regimen] || rm.regimen} y va hacia ${rm.hacia === "crisis" ? "crisis" : `régimen ${rm.hacia}`}${rm.ruedas ? ` (unas ${rm.ruedas} ruedas a este ritmo)` : ""}.` : `El mercado está en régimen ${_REG_TXT[rm.regimen] || rm.regimen}, sin acercarse a otro.`);
+  if (d.riesgo != null) p.push(`${cap(tensionTxt(d, true))}.`);
+  p.push("Si esos números se mueven fuerte, ahí sí conviene prestar atención.");
+  return { texto: p.join(" ") };
+}
 C.crisis = (it, ev, R, op) => {
   const d = ev.datos;
+  if (it?.subtipo === "pronostico") return _crisisPronostico(d, ev, R);
   const p = [];
   for (const pa of d.paises || []) p.push(..._frasePais(pa, ev));
   if (d.multipais?.length && !(d.paises || []).length) {
@@ -779,7 +812,7 @@ C.crisis = (it, ev, R, op) => {
   }
   if (d.regimenMkt) p.push(..._fraseRegimenMkt(d.regimenMkt, ev, !!(d.paises || []).length));
   else if (d.regimenHoy) p.push(`En la última rueda el mercado se ve ${d.regimenHoy.etiqueta}: suben ${d.regimenHoy.positivos} de ${d.regimenHoy.n}, promedio ${pct(d.regimenHoy.media)}.`);
-  if (d.riesgo != null) p.push(`El riesgo global está en ${Math.round(d.riesgo * 100)}% (${d.nivel})${d.alertas?.length ? `, con una alerta activa: ${d.alertas[0]}` : ", sin alertas activas"}.`);
+  if (d.riesgo != null) p.push(`${cap(tensionTxt(d))}${d.alertas?.length ? `, con una alerta activa: ${d.alertas[0]}` : ""}.`);
   const cr = (d.crisis || []).filter(c => c?.nombre);
   if (cr.length) {
     // Si se nombró un país y la base tiene una crisis de ese país, va ésa.
@@ -803,7 +836,7 @@ C.saludo = (it, ev, R, op) => {
   let dato = "";
   if (m?.abierto && h) dato = R.pick([
     ` La rueda está en curso y por ahora suben ${h.positivos} de los ${h.n} que sigo; lo más fuerte es ${h.mejores[0].tk} (${pct(h.mejores[0].cambio)}).`,
-    ` Ando mirando el mercado: ${h.positivos} de ${h.n} en alza y el riesgo global en ${ev.datos.riesgo != null ? Math.round(ev.datos.riesgo * 100) + "%" : "–"}.`,
+    ` Ando mirando el mercado: ${h.positivos} de ${h.n} en alza${ev.datos.riesgo != null ? ` y ${tensionTxt(ev.datos, true)}` : ""}.`,
   ]);
   else if (m && h) dato = ` El NYSE está cerrado${m.proxima ? ` (abre ${m.proxima.etiqueta} a las ${m.aperturaAR} hora argentina)` : ""}; en la última rueda subieron ${h.positivos} de ${h.n}.`;
   const previo = op.perfil ? ` La última vez definimos un perfil ${op.perfil}${op.monto ? ` con ${op.monto}` : ""}.` : "";
@@ -880,7 +913,7 @@ C.libre = (it, ev, R, op) => {
     ]));
   }
   if (h) p.push(`Lo que sí tengo: ${h.positivos} de ${h.n} en alza ${enRueda(ev) ? "hoy" : "en la última rueda"}, promedio ${pct(h.media)}, con ${h.mejores[0].tk} adelante (${pct(h.mejores[0].cambio)}) y ${h.peores[0].tk} atrás (${pct(h.peores[0].cambio)}).`);
-  else if (ev.datos.riesgo != null) p.push(`Lo que sí veo: el riesgo global está en ${Math.round(ev.datos.riesgo * 100)}% (${ev.datos.nivel}).`);
+  else if (ev.datos.riesgo != null) p.push(`Lo que sí veo: ${tensionTxt(ev.datos)}.`);
   if (h) {
     p.push(R.pick([
       "¿Querés que te muestre qué está más fuerte y más flojo en el ranking?",
@@ -899,7 +932,7 @@ C.libre = (it, ev, R, op) => {
 export function redactarPortfolio(port, { perfil, monto, riesgo, semilla } = {}) {
   const R = azar(semilla || "portfolio");
   const act = (port?.activos || []).slice(0, 6);
-  if (!act.length) return `Todavía no tengo una cartera armada para las condiciones de este momento${riesgo != null ? ` (riesgo global ${Math.round(riesgo * 100)}%)` : ""}. El sistema la genera con el próximo ciclo del mercado; probá de nuevo en un rato.`;
+  if (!act.length) return `Todavía no tengo una cartera armada para las condiciones de este momento${riesgo != null ? ` (la tensión del mercado está ${_NIVEL_T[nivelRiesgo(riesgo)]})` : ""}. El sistema la genera con el próximo ciclo del mercado; probá de nuevo en un rato.`;
   const comp = lista(act.map(a => `${a.symbol} ${num(a.peso_pct, 0)}%${a.sector ? ` (${sectorES(a.sector)})` : ""}`));
   const enfoque = perfil === "conservador" ? "priorizando los de menor riesgo" : perfil === "agresivo" ? "priorizando los de más momentum, con más riesgo" : "con una distribución equilibrada";
   const p = [R.pick([
@@ -909,7 +942,7 @@ export function redactarPortfolio(port, { perfil, monto, riesgo, semilla } = {})
   p.push(`Elegí los activos ${enfoque}${port.riesgo_pct != null ? `; el riesgo estimado de la cartera es ${num(port.riesgo_pct, 0)}%` : ""}.`);
   const sube = act.filter(a => Number(a.cambio_pct ?? 0) > 0).length;
   p.push(`Hoy ${sube} de esos ${act.length} vienen en alza.`);
-  if (riesgo != null) p.push(`Con el riesgo global en ${Math.round(riesgo * 100)}% (${nivelRiesgo(riesgo)}), el contexto es ${riesgo > 0.7 ? "exigente" : riesgo > 0.45 ? "intermedio" : "tranquilo"}.`);
+  if (riesgo != null) p.push(`Con la tensión del mercado ${_NIVEL_T[nivelRiesgo(riesgo)]}, el contexto es ${riesgo > 2 / 3 ? "exigente" : riesgo > 1 / 3 ? "intermedio" : "tranquilo"}.`);
   p.push("En el panel Portfolio la ves graficada. La decisión de armarla es tuya: es análisis, no asesoramiento.");
   return p.join(" ");
 }

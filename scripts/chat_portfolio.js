@@ -153,7 +153,7 @@ export function redactarMiPortfolio(port, e, op = {}) {
   const cuandoMerc = e.enRueda ? "hoy" : "en la última rueda";
   if (e.reg) {
     p.push(`El mercado ${cuandoMerc} se lee ${e.reg.etiqueta}: suben ${e.reg.positivos} de ${e.reg.n}, promedio ${pct(e.reg.media)}`
-      + `${e.riesgo != null ? `, riesgo global ${Math.round(e.riesgo * 100)}% (${nivelRiesgo(e.riesgo)})` : ""}.`);
+      + `${e.riesgo != null ? `, con la tensión del mercado ${({ alto: "alta", moderado: "media", bajo: "baja" })[nivelRiesgo(e.riesgo)]}` : ""}.`);
   }
   if (e.cambio != null) {
     const rel = e.relativo;
@@ -185,7 +185,7 @@ export function redactarMiPortfolio(port, e, op = {}) {
     const alta = e.vol > 25, perf = port.perfil;
     p.push(`La volatilidad ponderada es de ${num(e.vol, 0)}% anual`
       + (perf === "conservador" && alta ? ", alta para un perfil conservador"
-        : perf === "agresivo" && e.riesgo != null && e.riesgo > 0.7 ? "; con el riesgo global alto, un perfil agresivo queda más expuesto a una baja"
+        : perf === "agresivo" && e.riesgo != null && e.riesgo > 2 / 3 ? "; con la tensión del mercado alta, un perfil agresivo queda más expuesto a una baja"
         : "") + ".");
   }
   if (e.fuera.length) p.push(`${lista(e.fuera.map(f => f.symbol))} no ${e.fuera.length > 1 ? "los mido" : "lo mido"}, así que quedan fuera de la cuenta.`);

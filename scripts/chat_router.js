@@ -32,6 +32,9 @@ export function normalizar(texto) {
     .toLowerCase()
     .replace(/[¿¡"“”«»]/g, " ")
     .replace(/\s+/g, " ")
+    // «y coo está hoy?» (29-nov-2026): la falta de tipeo más común de «cómo».
+    .replace(/\b(coo|cmo|komo|comoo)\b/g, "como")
+    .replace(/\b(nvert|inbert|imvert)/g, "invert")   // «vale la pena nvertir hoy?»
     .trim();
 }
 
@@ -443,6 +446,14 @@ export function clasificar(texto, op = {}) {
     ...base, intencion, tickers: ent.tickers.slice(), grupo: ent.grupos[0] || null,
     grupos: ent.grupos, fuera: ent.fuera, tema: ent.tema, saludo, ...extra,
   });
+  // «¿Cómo está Argentina?» (29-nov-2026): el estado de un PAÍS es su economía y
+  // su mercado, que ahora el sistema tiene (chat_paises.js). Antes iba a la charla
+  // y el motor inventaba («no se ve la cima del iceberg»). «¿Qué opinás de
+  // Argentina?» sigue yendo a la charla (regla del 26-nov).
+  if (!ent.tickers.length && ent.grupos.length && ent.grupos.every(g => PAISES.has(g.etiqueta))
+      && /^(y )?(como|que tal) (esta|anda|viene|va|sigue)\b/.test(t) && !FUERA_DEL_MERCADO.test(t)) {
+    return res("crisis", { subtipo: "pais" });
+  }
   // Un país sin contexto de mercado va a la charla (26-nov-2026): ver PAISES.
   const _charlaMercado = previo && ((previo.tickers || []).length || previo.grupo);
   if (!ent.tickers.length && ent.grupos.length && ent.grupos.every(g => PAISES.has(g.etiqueta))
@@ -537,7 +548,16 @@ export function clasificar(texto, op = {}) {
   const empiezaPorque = /^(por que|porque|porq|xq)\b/.test(t);
   // Crisis, default o economía de un país: gana a patrón, riesgo y porqué
   // (29-nov-2026). «¿Hay riesgo de default en Argentina?» antes caía en riesgo.
-  if (P.crisis.test(t)) return res("crisis");
+  if (P.crisis.test(t)) {
+    // «¿Puede haber default?» justo después de hablar de Argentina: sigue siendo
+    // Argentina (sin esto, contestaba sólo el mercado).
+    if (!ent.tickers.length && !ent.grupos.length && previo?.intencion === "crisis" && palabras <= 8
+        && (previo.tickers?.length || previo.grupo)) {
+      return { ...res("crisis"), tickers: (previo.tickers || []).slice(), grupo: previo.grupo || null,
+               grupos: previo.grupo ? [previo.grupo] : [], heredado: true };
+    }
+    return res("crisis");
+  }
   if (P.patron.test(t) && !ent.tickers.length) return res("patron");
 
   // Ranking: sin ticker puntual. Un grupo funciona como filtro ("¿qué de
@@ -567,7 +587,7 @@ export function clasificar(texto, op = {}) {
   }
   // "¿Conviene invertir ahora?" / "¿es buen momento?" sin instrumento: no se
   // contesta sí o no (no es asesoramiento), se muestra lo que el sistema ve.
-  if (!hayEnt && /(conviene|buen momento|mal momento|deberia (entrar|invertir|salir)|es momento de)/.test(t)) {
+  if (!hayEnt && /(conviene|buen momento|mal momento|deberia (entrar|invertir|salir)|es momento de|vale la pena (invert\w*|entrar|comprar|meter))/.test(t)) {
     intencion = "resumen"; subtipo = "conviene";
   }
 
@@ -581,9 +601,21 @@ export function clasificar(texto, op = {}) {
       const tks = [...new Set([...(previo.tickers || []), ...ent.tickers])];
       return { ...res("comparar"), tickers: tks, heredado: true };
     }
-    if (!hayEnt && sigue && ["porque", "riesgo", "precio", "noticias", "senal", "opinion"].includes(intencion)
+    // «¿Y cómo está hoy?» después de hablar de Argentina: «cómo está» sin
+    // instrumento ni palabra de mercado no tenía intención y caía en la charla
+    // (29-nov-2026); con un tema en curso es la opinión sobre ese tema.
+    // «¿Y creés que pase?» después de una crisis: pide un pronóstico sobre ESE
+    // tema. Iba a la charla (29-nov-2026: «como un mate en el calor del verano»).
+    if (previo.intencion === "crisis" && !hayEnt
+        && /\b(crees|creeis|pensas|opinas|te parece|va a|van a|puede|podria|hay chance|es posible)\b/.test(t)
+        && /\b(pase|pasar|suceda|ocurra|caiga|caer|caen|haya|venga|repita|default|crisis|explote)\b/.test(t)) {
+      return { ...res("crisis"), subtipo: "pronostico", tickers: (previo.tickers || []).slice(),
+               grupo: previo.grupo || null, grupos: previo.grupo ? [previo.grupo] : [], heredado: true };
+    }
+    const intH = intencion || (P.opinion.test(t) ? "opinion" : null);
+    if (!hayEnt && sigue && ["porque", "riesgo", "precio", "noticias", "senal", "opinion"].includes(intH)
         && (previo.tickers?.length || previo.grupo)) {
-      return { ...res(intencion), tickers: (previo.tickers || []).slice(),
+      return { ...res(intH), tickers: (previo.tickers || []).slice(),
                grupo: previo.grupo || null, heredado: true };
     }
     // "¿y XLF?" sin palabra de intención → la misma pregunta que antes.

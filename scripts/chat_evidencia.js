@@ -28,7 +28,7 @@
  * nombra un instrumento del que no se le pasó ningún dato. Si rechaza, contesta
  * el redactor propio (chat_redactor.js) con los mismos hechos.
  */
-import { paisDe, MULTIPAIS, economia, probCaida, sigmaDiariaDeAnual, analizarRegimen } from "./chat_paises.js";
+import { paisDe, MULTIPAIS, economia, probCaida, sigmaDiariaDeAnual, analizarRegimen, tensionMercado } from "./chat_paises.js";
 
 // ── Formato es-AR ─────────────────────────────────────────────────────────
 export function num(x, dec = 1) {
@@ -223,9 +223,13 @@ export function armarPanel(raw = {}) {
     if (Array.isArray(arr) && arr.length) titulares[tk.toUpperCase()] = arr.slice(0, 3);
   }
 
+  const _tension = tensionMercado(Array.isArray(raw.regimenHist) ? raw.regimenHist : []);
   return {
     ahora, inst, universo, cotiz, rk, sent, lstm, riesgoActivo, titulares,
-    riesgo: _n(raw.riesgo), amplitud: Array.isArray(raw.amplitud) ? raw.amplitud : [],
+    // 29-nov-2026: `riesgo` es la TENSIÓN del mercado (0-1, percentil de la
+    // volatilidad de la canasta), no el «riesgo global» de class25A, que es la
+    // confianza de las redes dada vuelta y no se mueve con el mercado.
+    tension: _tension, riesgo: _tension ? _tension.pct : _n(raw.riesgo), amplitud: Array.isArray(raw.amplitud) ? raw.amplitud : [],
     metricas: normalizarMetricas(raw.metricas), alertas: (raw.alertas || []).filter(Boolean),
     mercado: raw.mercado || estadoNYSE(new Date(ahora)),
     crisis: raw.crisis || [], portfolio: raw.portfolio || null,
@@ -477,9 +481,10 @@ export function regimen(P, hoy = agregadoHoy(P)) {
   return { etiqueta, positivos: hoy.positivos, n: hoy.n, media: hoy.media, riesgo: r };
 }
 
+// Por tercios (29-nov-2026): `r` es un percentil de la historia guardada.
 export function nivelRiesgo(r) {
   if (r == null) return null;
-  return r > 0.7 ? "alto" : r > 0.45 ? "moderado" : "bajo";
+  return r > 2 / 3 ? "alto" : r > 1 / 3 ? "moderado" : "bajo";
 }
 
 // ── Hechos en texto (lo que ve el motor de lenguaje) ──────────────────────
@@ -499,7 +504,7 @@ function _hechoMercado(P, hoy) {
   const h = [];
   const m = P.mercado;
   if (m) h.push(`NYSE ${m.abierto ? "abierto" : `cerrado (${m.motivo})`}.`);
-  if (P.riesgo != null) h.push(`Riesgo global ${Math.round(P.riesgo * 100)}% (${nivelRiesgo(P.riesgo)}).`);
+  if (P.tension) h.push(`Tensión del mercado ${P.tension.nivel}: la canasta se mueve ${num(P.tension.vol, 0)}% anual en 20 ruedas, más que en el ${Math.round(P.tension.pct * 100)}% de ${P.tension.n} sesiones guardadas.`);
   if (hoy) {
     h.push(`Suben ${hoy.positivos} de ${hoy.n}; promedio ${pct(hoy.media)}.`);
     h.push(`Mejor ${hoy.mejores[0].tk} ${pct(hoy.mejores[0].cambio)}; peor ${hoy.peores[0].tk} ${pct(hoy.peores[0].cambio)}.`);
@@ -519,7 +524,7 @@ export function evidencia(intento, P) {
   const rank = agregadoRanking(P);
   const tks = intento?.tickers || [];
   const grupos = (intento?.grupos?.length ? intento.grupos : (intento?.grupo ? [intento.grupo] : []));
-  const datos = { hoy, rank, mercado: P.mercado, riesgo: P.riesgo, nivel: nivelRiesgo(P.riesgo),
+  const datos = { hoy, rank, mercado: P.mercado, riesgo: P.riesgo, nivel: nivelRiesgo(P.riesgo), tension: P.tension || null,
                   alertas: P.alertas, metricas: P.metricas, nombre: P.nombre };
   let hechos = [];
   let suficiente = true;
