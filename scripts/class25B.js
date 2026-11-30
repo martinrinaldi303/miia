@@ -476,131 +476,121 @@ function _causaLegible(raw = "") {
   return legible ? `${legible}: ${resto}`.trim() : resto.trim();
 }
 
-/**
- * detectarPatrones — Motor principal de detección.
- * Analiza los datos de class25A y el historial acumulado.
- * Retorna una lista de alertas detectadas (puede ser vacía).
- */
+// ── Detector de alertas (reescrito el 29/30-nov-2026, pedido de Martín) ────
+// ANTES usaba el «riesgo» de class25A, que es 1 − la confianza de las redes y
+// está clavado en ~0,78 pase lo que pase en el mercado. Medido en el log del
+// 28 al 30-nov: 520 «Depresión prolongada» (425 CRÍTICO), 65 «CRISIS DE
+// MERCADO», 0 «recuperación» — la condición de depresión (riesgo medio > 0,65)
+// se cumplía SIEMPRE. Ahora todo sale de datos de mercado:
+//   · tensión  = percentil de la volatilidad de la canasta en 20 ruedas contra
+//                las sesiones de regimen_diario (tensionMercado, chat_paises.js)
+//   · régimen  = regimen_diario (tendencia de 20 ruedas: alcista/lateral/
+//                bajista/crisis), las últimas sesiones cerradas
+//   · sectores = el cambio del día de cada ETF (class7), como antes
+// Y sin recomendaciones de inversión: la alerta dice QUÉ pasa, no qué hacer.
+// Reversa: CLASS25B_ALERTAS_MERCADO=0 apaga el detector (no publica alertas).
+const ALERTAS_MERCADO = String(process.env.CLASS25B_ALERTAS_MERCADO ?? "1") !== "0";
+const ALERTA_RUEDAS_DEPRESION = 5;   // sesiones seguidas en bajista/crisis
+function _mercadoParaAlertas() {
+  // El caché lo llena _chatRegimenHist (30 s después del arranque y cada 30 min).
+  // Mientras no haya datos, sólo puede salir la alerta de caída de un ETF.
+  try {
+    const filas = _chatRegimenCache.datos || [];
+    const tension = tensionMercado(filas);
+    const ultimas = filas.slice(-(ALERTA_RUEDAS_DEPRESION + 3)).map(f => f.regimen);
+    const ult = filas[filas.length - 1] || null;
+    return { tension, ultimas, ult };
+  } catch (_) { return { tension: null, ultimas: [], ult: null }; }
+}
+const _TENSION_TXT = t => t
+  ? `la canasta se mueve ${t.vol.toFixed(0)}% anual en 20 ruedas, ${t.pct >= 0.99 ? `la más alta de las ${t.n} sesiones guardadas` : `más que en el ${Math.round(t.pct * 100)}% de las ${t.n} sesiones guardadas`}`
+  : null;
+const _pctAl = x => `${Number(x) > 0 ? "+" : ""}${Number(x).toFixed(1).replace(".", ",")}%`;
+
 function detectarPatrones(señalA) {
   const alertas = [];
-
-  const riesgo      = parseFloat(señalA.riesgo       || 0.5);
-  const score       = parseFloat(señalA.ensemble_score || señalA.confianza || 0.5);
-  const tendenciaR  = analizarTendenciaRiesgo();
-  const sellConsec  = contarSenalesConsecutivas("SELL");
+  if (!ALERTAS_MERCADO) return alertas;
+  const { tension, ultimas, ult } = _mercadoParaAlertas();
   const sectoresNeg = analizarSectoresAfectados(señalA);
-  const crisis40    = señalA.crisis?.class40_disponible;
-  const crisis41    = señalA.crisis?.class41_disponible;
-  const mem         = señalA.memoria || {};
+  const tAlta = !!tension && tension.pct > 2 / 3;
+  const malas = r => r === "bajista" || r === "crisis";
 
-  // ── PATRÓN 1: CAÍDA SECTORIAL ─────────────────────────────
-  // Un sector bajó más del 3% y hay señales de continuación
+  // ── 1 · CAÍDA DE UN ETF en el día (dato real de class7, como antes) ──
   const sectoresCriticos = sectoresNeg.filter(s => s.alertar);
   if (sectoresCriticos.length > 0) {
     const sector = sectoresCriticos[0];
     alertas.push({
       tipo:    "caida_sectorial",
       nivel:   Math.abs(sector.cambio_promedio) > 4 ? "PELIGRO" : "ATENCION",
-      titulo:  `Caída detectada en ${sector.sector}`,
+      titulo:  `Caída fuerte en ${sector.sector}`,
       razones: [
-        `El sector ${sector.sector} acumula un cambio promedio de ${sector.cambio_promedio}% en las últimas señales.`,
-        `Último registro: ${sector.cambio_ultimo >= 0 ? "+" : ""}${sector.cambio_ultimo}%.`,
-        `Patrón de baja sostenida — no hay señales de rebote.`,
-      ],
+        `${sector.sector} viene en ${_pctAl(sector.cambio_promedio)} en las últimas lecturas del día (última: ${_pctAl(sector.cambio_ultimo)}).`,
+        sectoresCriticos.length > 1 ? `También caen fuerte: ${sectoresCriticos.slice(1, 4).map(s => s.sector).join(", ")}.` : null,
+      ].filter(Boolean),
       sectores_afectados: sectoresCriticos.map(s => s.sector),
-      recomendacion: "Evitar aumentar exposición en estos sectores hasta confirmar reversión.",
     });
   }
 
-  // ── PATRÓN 2: CAÍDA PARCIAL DEL MERCADO ───────────────────
-  // Riesgo > 0.65 Y 2+ sectores negativos Y score bajo
-  if (riesgo > 0.65 && sectoresNeg.length >= 2 && score < 0.45) {
-    const sectList = sectoresNeg.slice(0, 3).map(s => s.sector).join(", ");
+  // ── 2 · CAÍDA PARCIAL: varios ETF cayendo con la tensión en el tercio alto ──
+  if (tAlta && sectoresNeg.length >= 3) {
     alertas.push({
       tipo:    "caida_parcial",
-      nivel:   riesgo > 0.75 ? "PELIGRO" : "ATENCION",
-      titulo:  "Caída parcial de mercado detectada",
+      nivel:   tension.pct > 0.9 ? "PELIGRO" : "ATENCION",
+      titulo:  "Varios mercados cayendo con tensión alta",
       razones: [
-        `Riesgo global en ${(riesgo*100).toFixed(0)}% — nivel ${riesgo > 0.75 ? "alto" : "moderado-alto"}.`,
-        `${sectoresNeg.length} sectores muestran tendencia negativa: ${sectList}.`,
-        `Score de ensemble en ${(score*100).toFixed(0)}% — por debajo del umbral saludable.`,
-        sellConsec >= 2
-          ? `${sellConsec} señales SELL consecutivas refuerzan la tendencia bajista.`
-          : null,
-        mem.condiciones_similares > 0
-          ? `Memoria bayesiana: ${mem.aciertos || 0} de ${mem.condiciones_similares} condiciones similares resultaron en baja.`
-          : null,
-      ].filter(Boolean),
+        `${sectoresNeg.length} instrumentos vienen en baja: ${sectoresNeg.slice(0, 4).map(s => s.sector).join(", ")}.`,
+        `Tensión del mercado alta: ${_TENSION_TXT(tension)}.`,
+      ],
       sectores_afectados: sectoresNeg.map(s => s.sector),
-      recomendacion: "Considerar reducir exposición. Mantener stop-loss activos.",
     });
   }
 
-  // ── PATRÓN 3: CAÍDA TOTAL / CRISIS DE MERCADO ─────────────
-  // Riesgo > 0.80 Y 4+ sectores negativos Y tendencia de riesgo subiendo
-  if (riesgo > 0.80 && sectoresNeg.length >= 4 && tendenciaR?.tendencia === "subiendo") {
+  // ── 3 · CRISIS: régimen de crisis + caída amplia hoy + tensión alta ──
+  if (ult?.regimen === "crisis" && tAlta && sectoresNeg.length >= 4) {
     alertas.push({
       tipo:    "caida_total",
       nivel:   "CRITICO",
-      titulo:  "⚠️ CRISIS DE MERCADO — Caída generalizada",
+      titulo:  "Mercado en régimen de crisis, con caída amplia hoy",
       razones: [
-        `Riesgo global crítico: ${(riesgo*100).toFixed(0)}% y en ascenso (delta +${(tendenciaR.delta*100).toFixed(1)}%).`,
-        `${sectoresNeg.length} de los sectores monitoreados muestran caída simultánea.`,
-        `El score del ensamble neuronal cayó a ${(score*100).toFixed(0)}% — mínimo histórico reciente.`,
-        tendenciaR.velocidad > 0.05
-          ? `La velocidad de deterioro es elevada (${(tendenciaR.velocidad*100).toFixed(1)}% por señal).`
-          : null,
-        sellConsec >= 3
-          ? `${sellConsec} señales SELL consecutivas — el sistema detecta presión vendedora persistente.`
-          : null,
-      ].filter(Boolean),
+        `La canasta pareja acumula ${_pctAl(ult.tendencia_pct)} en 20 ruedas (umbral de crisis: −6%).`,
+        `${sectoresNeg.length} instrumentos en baja hoy.`,
+        `Tensión del mercado alta: ${_TENSION_TXT(tension)}.`,
+      ],
       sectores_afectados: sectoresNeg.map(s => s.sector),
-      recomendacion: "PRECAUCIÓN MÁXIMA. Evaluar salida de posiciones de alto riesgo. No ingresar nuevas posiciones hasta estabilización.",
     });
   }
 
-  // ── PATRÓN 4: DEPRESIÓN PROLONGADA ────────────────────────
-  // Riesgo promedio > 0.65 sostenido en 8+ señales consecutivas
-  if (historialRiesgo.length >= 8) {
-    const promedioLargo = historialRiesgo.slice(-8).reduce((a,b)=>a+b,0) / 8;
-    if (promedioLargo > 0.65) {
-      alertas.push({
-        tipo:    "depresion_prolongada",
-        nivel:   promedioLargo > 0.75 ? "CRITICO" : "PELIGRO",
-        titulo:  "Depresión prolongada de mercado",
-        razones: [
-          `El riesgo promedio de las últimas 8 señales es ${(promedioLargo*100).toFixed(0)}% — sostenido por encima del umbral crítico.`,
-          `No se detectan señales de recuperación en el horizonte analizado.`,
-          `Patrón consistente con períodos de contracción económica o corrección técnica prolongada.`,
-          historialScores.length >= 5
-            ? `Score promedio del ensamble en las últimas señales: ${(historialScores.slice(-5).reduce((a,b)=>a+b,0)/5*100).toFixed(0)}%.`
-            : null,
-        ].filter(Boolean),
-        sectores_afectados: sectoresNeg.map(s => s.sector),
-        recomendacion: "Estrategia defensiva recomendada. Privilegiar activos de bajo riesgo y liquidez. Esperar confirmación de reversión antes de ingresar.",
-      });
-    }
+  // ── 4 · DEPRESIÓN PROLONGADA: N sesiones seguidas en bajista o crisis ──
+  const tramo = ultimas.slice(-ALERTA_RUEDAS_DEPRESION);
+  if (tramo.length === ALERTA_RUEDAS_DEPRESION && tramo.every(malas)) {
+    const enCrisis = tramo.filter(r => r === "crisis").length;
+    alertas.push({
+      tipo:    "depresion_prolongada",
+      nivel:   enCrisis === tramo.length ? "PELIGRO" : "ATENCION",
+      titulo:  "Baja prolongada del mercado",
+      razones: [
+        `Las últimas ${tramo.length} ruedas cerraron en régimen bajista o de crisis (${enCrisis} de crisis).`,
+        ult ? `Tendencia de la canasta: ${_pctAl(ult.tendencia_pct)} en 20 ruedas.` : null,
+        tension ? `Tensión del mercado ${tension.nivel}: ${_TENSION_TXT(tension)}.` : null,
+      ].filter(Boolean),
+      sectores_afectados: sectoresNeg.map(s => s.sector),
+    });
   }
 
-  // ── PATRÓN 5: SEÑAL DE RECUPERACIÓN ───────────────────────
-  // Después de riesgo alto, score sube y tendencia positiva
-  if (historialRiesgo.length >= 4 && tendenciaR?.tendencia === "bajando" &&
-      tendenciaR.delta < -0.08 && riesgo < 0.55 && score > 0.55) {
-    const riesgoAnterior = historialRiesgo.slice(-4, -1).reduce((a,b)=>a+b,0) / 3;
-    if (riesgoAnterior > 0.65) {
-      alertas.push({
-        tipo:    "recuperacion",
-        nivel:   "INFO",
-        titulo:  "📈 Señal de recuperación de mercado",
-        razones: [
-          `El riesgo bajó de ${(riesgoAnterior*100).toFixed(0)}% a ${(riesgo*100).toFixed(0)}% — reducción de ${((riesgoAnterior-riesgo)*100).toFixed(0)}%.`,
-          `El score del ensamble subió a ${(score*100).toFixed(0)}% — señal de mayor confianza del sistema.`,
-          `Tendencia de riesgo: en descenso sostenido.`,
-        ].filter(Boolean),
-        sectores_afectados: [],
-        recomendacion: "Las condiciones mejoran. Podría ser momento de evaluar reingreso gradual en posiciones.",
-      });
-    }
+  // ── 5 · RECUPERACIÓN: sale de un tramo malo a lateral/alcista ──
+  const previas = ultimas.slice(-7, -2), recientes = ultimas.slice(-2);
+  if (previas.length === 5 && previas.filter(malas).length >= 3
+      && recientes.length === 2 && recientes.every(r => r === "lateral" || r === "alcista")) {
+    alertas.push({
+      tipo:    "recuperacion",
+      nivel:   "INFO",
+      titulo:  "El mercado sale de la baja",
+      razones: [
+        `Después de ${previas.filter(malas).length} ruedas en bajista o crisis, las 2 últimas cerraron en régimen ${recientes.join(" y ")}.`,
+        tension ? `Tensión del mercado ${tension.nivel}.` : null,
+      ].filter(Boolean),
+      sectores_afectados: [],
+    });
   }
 
   return alertas;
@@ -657,14 +647,19 @@ async function procesarYPublicarAlertas(señalA) {
     alertasDetectadas.sort((a,b) =>
       (NIVELES[b.nivel]?.prioridad || 0) - (NIVELES[a.nivel]?.prioridad || 0));
 
-    const alertaPrincipal = alertasDetectadas[0];
     const now = Date.now();
-
-    // Cooldown: no enviar la misma alerta en < 2 minutos
-    const alertaReciente = alertasActivas.find(a => a.tipo === alertaPrincipal.tipo);
-    if (alertaReciente && (now - alertaReciente.ts) < COOLDOWN_ALERTA_MS) {
-      return;
-    }
+    // Cooldown POR TIPO (30-nov-2026): las de régimen cambian una vez por día y
+    // con 2 min salían ~500 por día. Y si la más grave está en cooldown, va la
+    // siguiente que no lo esté (antes no salía ninguna).
+    const COOLDOWN_TIPO = { caida_sectorial: 30 * 60_000, caida_parcial: 30 * 60_000,
+                            caida_total: 60 * 60_000, depresion_prolongada: 6 * 3_600_000,
+                            recuperacion: 6 * 3_600_000 };
+    const enCooldown = t => {
+      const r = alertasActivas.find(a => a.tipo === t);
+      return r && (now - r.ts) < (COOLDOWN_TIPO[t] ?? COOLDOWN_ALERTA_MS);
+    };
+    const alertaPrincipal = alertasDetectadas.find(a => !enCooldown(a.tipo));
+    if (!alertaPrincipal) return;
 
     // Construir alerta completa para el usuario
     const alerta = {
@@ -680,11 +675,14 @@ async function procesarYPublicarAlertas(señalA) {
       alertas_adicionales: alertasDetectadas.slice(1).map(a => ({
         tipo: a.tipo, titulo: a.titulo, nivel: a.nivel
       })),
-      contexto_numerico: {
-        riesgo_actual:   +(riesgo * 100).toFixed(1),
-        score_ensemble:  +(score  * 100).toFixed(1),
-        tendencia_riesgo: analizarTendenciaRiesgo(),
-      },
+      // 30-nov-2026: datos de MERCADO (tensión y régimen), no el riesgo de
+      // class25A, que es la confianza de las redes dada vuelta.
+      contexto_numerico: (() => { const m = _mercadoParaAlertas(); return {
+        tension_pct:   m.tension ? Math.round(m.tension.pct * 100) : null,
+        tension_nivel: m.tension?.nivel || null,
+        regimen:       m.ult?.regimen || null,
+        tendencia_20r: m.ult ? Number(m.ult.tendencia_pct) : null,
+      }; })(),
       ts: new Date().toISOString(),
     };
 
@@ -711,12 +709,12 @@ ALERTA DETECTADA:
 - Razones técnicas:
 ${alerta.razones.map(r => `  • ${r}`).join("\n")}
 - Sectores afectados: ${alerta.sectores_afectados.join(", ") || "mercado general"}
-- Riesgo actual: ${alerta.contexto_numerico?.riesgo_actual}%
+- Tensión del mercado: ${alerta.contexto_numerico?.tension_nivel || "sin dato"} · régimen ${alerta.contexto_numerico?.regimen || "sin dato"}
 
 INSTRUCCIONES:
 Explicá esta alerta al usuario inversor en 3-4 oraciones simples.
-¿QUÉ significa esto para sus inversiones? ¿POR QUÉ el sistema cree esto?
-¿Qué debería hacer o NO hacer en este momento?
+¿QUÉ está pasando en el mercado? ¿POR QUÉ el sistema lo marca?
+NO des consejos: no digas qué comprar, vender ni hacer con sus inversiones.
 No uses markdown. Sé claro y directo. Evitá el alarmismo innecesario.`;
 
         const result = await geminiModel.generateContent({
@@ -741,7 +739,7 @@ No uses markdown. Sé claro y directo. Evitá el alarmismo innecesario.`;
     // ── Guardar en MySQL crisis_events ────────────────────────
     await guardarCausal({
       causa:     `${alerta.tipo}: ${alerta.razones[0]}`,
-      efecto:    alerta.recomendacion,
+      efecto:    alerta.titulo,
       confianza: alerta.nivel === "CRITICO" ? 0.9 :
                  alerta.nivel === "PELIGRO" ? 0.75 :
                  alerta.nivel === "ATENCION"? 0.6 : 0.4,
@@ -3828,7 +3826,8 @@ async function _chatPanel(it, msg, nombre) {
     riesgoActivo: _chatDeCache(_chatCtx.riesgo),
     titulares: noticias.titulares, metricas, crisis, regimenHist, noticiasCrisis,
     macro: _chatMacro.datos,
-    alertas: (alertasActivas || []).map(a => _alertaLegible(a)),
+    alertas: (alertasActivas || []).filter(a => ahora - (a.ts || 0) < 6 * 3_600_000)
+      .slice().reverse().map(a => _alertaLegible(a)),
     mercado: estadoNYSE(new Date(ahora)), nombre,
   });
 }
