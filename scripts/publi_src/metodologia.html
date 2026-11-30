@@ -44,16 +44,57 @@
 <p>MIIA (Mano Invisible Inteligencia Artificial) es una plataforma de información financiera asistida por IA. No opera, no ejecuta órdenes y no administra dinero: procesa datos de mercado y publica señales de apoyo al análisis. Esta página describe cómo se produce cada señal y, más importante, cómo se verifica después contra lo que efectivamente pasó.</p>
 
 <h2>1. Qué observa el sistema</h2>
-<p>El universo de instrumentos son ETFs sectoriales y regionales de alta liquidez, elegidos porque tienen historia de precios densa y cobertura de noticias suficiente para que el análisis de sentimiento tenga material:</p>
+<p>MIIA monitorea 48 ETF de renta variable que cotizan en EE.UU.: sectores, factores, temáticos y países. Son de alta liquidez, elegidos porque tienen historia de precios densa y cobertura de noticias suficiente para que el análisis de sentimiento tenga material:</p>
 <table>
-<tr><th>Símbolo</th><th>Exposición</th></tr>
-<tr><td>XLK</td><td>Tecnología (EE.UU.)</td></tr>
-<tr><td>XLF</td><td>Sector financiero (EE.UU.)</td></tr>
-<tr><td>XLE</td><td>Energía (EE.UU.)</td></tr>
-<tr><td>XLV</td><td>Salud (EE.UU.)</td></tr>
-<tr><td>XLY</td><td>Consumo discrecional (EE.UU.)</td></tr>
-<tr><td>ARGT</td><td>Renta variable argentina</td></tr>
-<tr><td>EWZ</td><td>Renta variable brasileña</td></tr>
+<tr><th>Símbolo</th><th>Exposición</th><th>Región</th></tr>
+<tr><td>XLK</td><td>Tecnología</td><td>EE.UU.</td></tr>
+<tr><td>XLF</td><td>Sector financiero</td><td>EE.UU.</td></tr>
+<tr><td>XLE</td><td>Energía</td><td>EE.UU.</td></tr>
+<tr><td>XLV</td><td>Salud</td><td>EE.UU.</td></tr>
+<tr><td>XLY</td><td>Consumo discrecional</td><td>EE.UU.</td></tr>
+<tr><td>XLI</td><td>Industria</td><td>EE.UU.</td></tr>
+<tr><td>XLB</td><td>Materiales</td><td>EE.UU.</td></tr>
+<tr><td>XLRE</td><td>Inmobiliario</td><td>EE.UU.</td></tr>
+<tr><td>XLU</td><td>Servicios públicos</td><td>EE.UU.</td></tr>
+<tr><td>XLC</td><td>Comunicaciones</td><td>EE.UU.</td></tr>
+<tr><td>XLP</td><td>Consumo básico</td><td>EE.UU.</td></tr>
+<tr><td>IWM</td><td>Small caps</td><td>EE.UU.</td></tr>
+<tr><td>EWJ</td><td>Japón</td><td>Asia-Pacífico</td></tr>
+<tr><td>EWG</td><td>Alemania</td><td>Europa</td></tr>
+<tr><td>EWU</td><td>Reino Unido</td><td>Europa</td></tr>
+<tr><td>EWL</td><td>Suiza</td><td>Europa</td></tr>
+<tr><td>EWY</td><td>Corea del Sur</td><td>Asia-Pacífico</td></tr>
+<tr><td>EWT</td><td>Taiwán</td><td>Asia-Pacífico</td></tr>
+<tr><td>EWH</td><td>Hong Kong</td><td>Asia-Pacífico</td></tr>
+<tr><td>EWA</td><td>Australia</td><td>Asia-Pacífico</td></tr>
+<tr><td>INDA</td><td>India</td><td>Asia-Pacífico</td></tr>
+<tr><td>FXI</td><td>China</td><td>Asia-Pacífico</td></tr>
+<tr><td>EWC</td><td>Canadá</td><td>América del Norte</td></tr>
+<tr><td>EWW</td><td>México</td><td>Latinoamérica</td></tr>
+<tr><td>ARGT</td><td>Argentina (Merval)</td><td>Latinoamérica</td></tr>
+<tr><td>EWZ</td><td>Brasil</td><td>Latinoamérica</td></tr>
+<tr><td>XBI</td><td>Biotecnología</td><td>EE.UU.</td></tr>
+<tr><td>KRE</td><td>Bancos regionales</td><td>EE.UU.</td></tr>
+<tr><td>ITB</td><td>Constructoras</td><td>EE.UU.</td></tr>
+<tr><td>JETS</td><td>Aerolíneas</td><td>EE.UU.</td></tr>
+<tr><td>IYT</td><td>Transporte</td><td>EE.UU.</td></tr>
+<tr><td>XME</td><td>Metales y minería</td><td>EE.UU.</td></tr>
+<tr><td>GDX</td><td>Mineras de oro</td><td>EE.UU.</td></tr>
+<tr><td>XRT</td><td>Retail</td><td>EE.UU.</td></tr>
+<tr><td>ARKK</td><td>Innovación disruptiva</td><td>EE.UU.</td></tr>
+<tr><td>USMV</td><td>Factor baja volatilidad</td><td>EE.UU.</td></tr>
+<tr><td>EIDO</td><td>Indonesia</td><td>Asia-Pacífico</td></tr>
+<tr><td>KSA</td><td>Arabia Saudita</td><td>Medio Oriente</td></tr>
+<tr><td>TAN</td><td>Energía solar</td><td>global</td></tr>
+<tr><td>ECH</td><td>Chile</td><td>Latinoamérica</td></tr>
+<tr><td>IHI</td><td>Dispositivos médicos</td><td>EE.UU.</td></tr>
+<tr><td>REMX</td><td>Tierras raras</td><td>global</td></tr>
+<tr><td>KIE</td><td>Aseguradoras</td><td>EE.UU.</td></tr>
+<tr><td>EWS</td><td>Singapur</td><td>Asia-Pacífico</td></tr>
+<tr><td>MOO</td><td>Agronegocios</td><td>global</td></tr>
+<tr><td>EPOL</td><td>Polonia</td><td>Europa</td></tr>
+<tr><td>URA</td><td>Uranio</td><td>global</td></tr>
+<tr><td>OIH</td><td>Servicios petroleros</td><td>EE.UU.</td></tr>
 </table>
 
 <h2>2. Los cuatro motores</h2>

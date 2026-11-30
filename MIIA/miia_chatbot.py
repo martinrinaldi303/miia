@@ -2219,13 +2219,6 @@ RANK_IC_HORIZONTE = 1     # sesiones hacia adelante
 # Es un CORTE en la serie del rank IC: el diario y el horario no se comparan.
 # RANK_IC_DESDE fija desde cuándo se mide (el día del corte de ORDEN 7).
 RANK_IC_DESDE = os.getenv("RANK_IC_DESDE", "2026-10-12")
-# 30-nov-2026 (pedido de Martín): la ventaja contra el azar, el n_efectivo, la
-# banda, la curva de retorno y la precisión por señal se miden desde el MISMO
-# corte que el rank IC. Antes no tenían fecha y mezclaban las decisiones del
-# universo de 50 (ORDEN 6) con las del de 48 (ORDEN 7): cada cambio de universo
-# es un corte. Se valida el formato porque va pegado en el SQL.
-_DESDE_TESIS = RANK_IC_DESDE if re.fullmatch(r"\d{4}-\d{2}-\d{2}", RANK_IC_DESDE or "") else "2026-10-12"
-_FILTRO_DESDE = f"AND ts_decision >= '{_DESDE_TESIS}'"
 RANK_IC_HORAS = (10, 11, 12, 13, 14)
 _RIC_TTL = 900
 _ric_cache: dict = {"ts": 0.0, "datos": None}
@@ -2602,9 +2595,6 @@ async def _backtesting_professional_calc():
         # 'ranking' de todas formas.
         _filtro_dec = ("AND decision_modo = 'ranking'"
                        if decision_modo == "ranking" else "")
-        # Desde el corte vigente (ver _DESDE_TESIS): acierto, ventaja contra el
-        # azar, ventanas y n_efectivo usan este mismo filtro.
-        _filtro_dec += " " + _FILTRO_DESDE
 
         # NO usar f-string acá: los comentarios SQL de abajo contienen `[{}]`,
         # que en una f-string se interpreta como expresión vacía y rompe el
@@ -2818,7 +2808,6 @@ async def _backtesting_professional_calc():
               AND senal IN ('BUY','SELL')
               AND (temperatura IS NULL OR temperatura <> 'shadow')
               AND ts_outcome IS NOT NULL
-              """ + _FILTRO_DESDE + """
             GROUP BY DATE(ts_outcome)
             HAVING n >= 5
             ORDER BY dia ASC
@@ -2982,8 +2971,6 @@ async def _backtesting_professional_calc():
                        SUM(outcome_real IS NULL OR outcome_real='pendiente') AS pendientes
                 FROM cognitive_decisions
                 WHERE ticker NOT LIKE 'class%' AND ticker <> 'GENERAL'
-                  AND (temperatura IS NULL OR temperatura <> 'shadow')
-                  """ + _FILTRO_DESDE + " " + _filtro_dec + """
                 GROUP BY senal
                 ORDER BY n DESC
             """) or []
@@ -3152,7 +3139,6 @@ async def _backtesting_professional_calc():
             # muestra, "ranking" en cuanto la tenga. Leer el edge sin mirar esto
             # es leer un promedio de dos sistemas distintos.
             "decision_modo":        decision_modo,
-            "tesis_desde":          _DESDE_TESIS,   # acierto, ventaja, banda y curva se miden desde acá
             "n_dec_ranking":        n_ranking,
             "n_dec_banda":          n_banda,
             "n_dec_sin_marca":      n_sin_marca,

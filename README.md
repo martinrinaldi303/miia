@@ -18,7 +18,7 @@
 
 ## Overview
 
-MIIA (Mano Invisible / The Invisible Hand) is an experimental, modular market-intelligence system. Its purpose is to turn heterogeneous market information into structured analytical signals and decision-support context.
+MIIA (Mano Invisible / The Invisible Hand) is an experimental, modular market-intelligence system. Its purpose is to turn heterogeneous market information into structured analytical signals and decision-support context. It monitors **48 US-listed equity ETFs** (sectors, factors, themes and countries; universe in `operador/aprendizaje/config/universo.json`, since 1 December 2026).
 
 The platform combines market-data ingestion, feature processing, quantitative models, text and sentiment analysis, portfolio-oriented analytics, backtesting, feedback collection, and a user-facing interface.
 
@@ -209,7 +209,7 @@ MIIA is provided for research, educational, and informational purposes only. It 
 
 ## Descripción general
 
-MIIA (Mano Invisible) es un sistema experimental de inteligencia de mercado, modular y multipropósito. Su objetivo es transformar información heterogénea del mercado en señales analíticas estructuradas y contexto para apoyar el análisis y la toma de decisiones.
+MIIA (Mano Invisible) es un sistema experimental de inteligencia de mercado, modular y multipropósito. Monitorea **48 ETF de renta variable que cotizan en EE.UU.** (sectores, factores, temáticos y países; el universo está en `operador/aprendizaje/config/universo.json`, desde el 1 de diciembre de 2026). Su objetivo es transformar información heterogénea del mercado en señales analíticas estructuradas y contexto para apoyar el análisis y la toma de decisiones.
 
 La plataforma combina ingesta de datos de mercado, procesamiento de variables, modelos cuantitativos, análisis de texto y sentimiento, analítica orientada a carteras, backtesting, recopilación de feedback y una interfaz para usuarios.
 
