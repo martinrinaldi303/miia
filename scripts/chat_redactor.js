@@ -54,8 +54,9 @@ const LEGAL = [
 // Peer natural para comparar (la propuesta de "¿querés que lo compare con…?").
 function peerDe(v) {
   if (!v) return null;
-  if (v.tk === "SPY") return "QQQ";
-  const porRegion = { US: "SPY", LATAM: v.tk === "ILF" ? "EWZ" : "ILF", APAC: "EEM", EUROPE: "EFA", GLOBAL: "SPY" };
+  if (v.tk === "XLK") return "XLC";
+  const porRegion = { US: "XLK", LATAM: v.tk === "EWZ" ? "EWW" : "EWZ", APAC: v.tk === "FXI" ? "EWJ" : "FXI",
+                      EUROPE: v.tk === "EWG" ? "EWU" : "EWG", GLOBAL: "XLK", MIDEAST: "INDA" };
   const p = porRegion[v.regionCod];
   return p && p !== v.tk ? p : null;
 }
@@ -662,7 +663,7 @@ C.capacidades = (it, ev, R, op) => {
     "Te puedo dar mi lectura de cualquiera de los 50 ETFs que mido (también por país o sector: «Brasil», «tecnología», «bancos»), compararlos, mostrarte el ranking, el riesgo de cada uno, las noticias, los patrones del día y mi tasa de acierto real. Y si querés, te armo una cartera según tu perfil.",
   ]);
   const ejemplo = ej.length ? ` Por ejemplo, ${lista(ej)}.` : "";
-  const prueba = R.pick([" Probá con «¿qué opinás de Brasil?» o «¿ves algún patrón hoy?».", " Probá preguntándome «XLK o QQQ?» o «¿qué está más fuerte hoy?».", ""]);
+  const prueba = R.pick([" Probá con «¿qué opinás de Brasil?» o «¿ves algún patrón hoy?».", " Probá preguntándome «XLK o XLC?» o «¿qué está más fuerte hoy?».", ""]);
   return { texto: base + ejemplo + prueba };
 };
 

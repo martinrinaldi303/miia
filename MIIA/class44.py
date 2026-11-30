@@ -301,6 +301,12 @@ SELL_CALIB_EMA     = 0.5         # amortiguación: peso del corte nuevo vs el pr
 SELL_CORROBORA      = True         # activar/desactivar el gate de corroboración
 SELL_CORR_TTL_S     = 3 * 3600     # antigüedad máx. del dato corroborante (3h)
 SELL_SENT_BULL_VETO = 0.15         # sentiment_score >= esto (BULLISH) → veta el SELL
+# ORDEN 7 (28-nov-2026): el veto por riesgo de class41 queda APAGADO por defecto.
+# class41 estuvo muerto hasta ORDEN 7, así que este veto nunca actuó en producción y el
+# LSTM se midió sin él. Ahora class41 publica un riesgo POR INSTRUMENTO, y el caché de
+# abajo es global (el último ticker que llegó): prenderlo vetaría SELL de un ETF por el
+# riesgo de otro. CLASS44_VETO_RIESGO=1 lo vuelve a prender.
+SELL_VETO_RIESGO    = os.getenv("CLASS44_VETO_RIESGO", "0") == "1"
 # 25-nov-2026: la MISMA pregunta que verifica class43. Antes class44 aprendía
 # «¿el precio sube en 4 horas?» (absoluto) y class43 verifica «¿le ganó al
 # promedio del universo?» (relativo, ORDEN 1): el LSTM nunca se entrenó en la
@@ -666,6 +672,11 @@ class MotorLSTM:
         self._label_down  = -0.005
         self._sell_conf_min = SELL_CONF_MIN   # gate SELL dinámico (se calibra al entrenar)
         self._etiqueta    = "absoluta_4h"     # con qué pregunta se entrenó (los viejos: absoluta)
+        # ORDEN 7: la validación del modelo vigente. class25A deja votar al LSTM en
+        # este ticker sólo si val_acc supera su umbral. None = no medida todavía
+        # (modelos entrenados antes de que se guardara): no vota hasta reentrenar.
+        self._val_acc: float | None = None
+        self._val_loss: float | None = None
 
     def _load_state(self):
         try:
@@ -677,6 +688,8 @@ class MotorLSTM:
             self._label_down = s.get("label_down", -0.005)
             self._sell_conf_min = s.get("sell_conf_min", SELL_CONF_MIN)
             self._etiqueta   = s.get("etiqueta", "absoluta_4h")
+            self._val_acc    = s.get("val_acc")
+            self._val_loss   = s.get("val_loss")
         except Exception:
             pass
 
@@ -689,6 +702,8 @@ class MotorLSTM:
                 "label_down": self._label_down,
                 "sell_conf_min": self._sell_conf_min,
                 "etiqueta":   self._etiqueta,
+                "val_acc":    self._val_acc,
+                "val_loss":   self._val_loss,
                 "intervalo":  INTERVALO_TRAIN,
                 "n_features": N_FEATURES,
             }), encoding="utf-8")
@@ -920,6 +935,7 @@ class MotorLSTM:
                                  f"loss={new_loss:.4f}/acc={new_acc:.1%} no supera al anterior "
                                  f"loss={old_loss:.4f}/acc={old_acc:.1%} — se conserva el previo")
                         self.model = prev_model            # revertir al anterior
+                        self._val_acc, self._val_loss = float(old_acc), float(old_loss)
                         self.trained_at = datetime.now()   # evita reintentar de inmediato
                         self._save_state()
                         return True
@@ -931,6 +947,7 @@ class MotorLSTM:
             joblib.dump(self.scaler, self._scaler_path)
             log.info(f"[{self.ticker}] ✅ Modelo nuevo aceptado "
                      f"(val_loss={new_loss:.4f} vs azar 1.0986, val_acc={new_acc:.1%})")
+            self._val_acc, self._val_loss = float(new_acc), float(new_loss)
 
             # ── Auto-calibración del umbral SELL sobre validación (sin censura) ──
             # Se reconstruye el MISMO tramo de validación que _val_metrics y se calibra
@@ -1084,6 +1101,9 @@ class MotorLSTM:
                 "tendencia":     "bajista" if señal == "SELL" else "alcista" if señal == "BUY" else "lateral",
                 "horizonte":     HORIZONTE,
                 "etiqueta":      self._etiqueta,   # relativa_7h = ¿le gana al promedio en una rueda?
+                # ORDEN 7: con esto class25A decide si este ticker vota (val_acc > umbral).
+                "val_acc":       None if self._val_acc is None else round(self._val_acc, 4),
+                "val_loss":      None if self._val_loss is None else round(self._val_loss, 4),
                 "precio_actual": _safe(df["Close"].iloc[-1]),
                 "umbral_usado":  round(self._label_up, 4),
                 "sell_conf_min": round(getattr(self, "_sell_conf_min", SELL_CONF_MIN), 4),
@@ -1180,7 +1200,7 @@ def _corroborar_sell(ticker: str) -> tuple[bool, dict]:
             info["veto"] = "sentimiento_bullish"
             return False, info
     # class41: riesgo de mercado LOW (mercado tranquilo) contradice un SELL.
-    if rk.get("level") and (now - rk["ts"]) <= SELL_CORR_TTL_S:
+    if SELL_VETO_RIESGO and rk.get("level") and (now - rk["ts"]) <= SELL_CORR_TTL_S:
         info["risk"] = rk["level"]
         if rk["level"] == "LOW":
             info["veto"] = "riesgo_low"

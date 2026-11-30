@@ -51,18 +51,21 @@ const TICKER_PALABRA = new Set(["DIA", "USO", "JETS", "QUAL", "INDA", "ITB", "AR
 // El orden importa: lo específico antes que lo general ("bancos regionales"
 // antes que "bancos", "consumo básico" antes que "consumo").
 const ALIAS = [
-  [/\b(s ?& ?p( ?500)?|sp ?500|standard (and|&) poor)/, ["SPY"], "el S&P 500"],
-  [/\bnasdaq\b/, ["QQQ"], "el Nasdaq 100"],
-  [/\bdow( jones)?\b/, ["DIA"], "el Dow Jones"],
+  // ORDEN 7 (27-nov-2026): SPY, QQQ, DIA y los factores salieron del universo (se
+  // repetían con otros, correlación 0,92-0,99). El S&P, el Nasdaq y el Dow se
+  // contestan con los sectores de EE.UU. que sí se miden.
+  [/\b(s ?& ?p( ?500)?|sp ?500|standard (and|&) poor)/, ["XLK", "XLF", "XLV", "IWM"], "el mercado de EE.UU. (por sectores)"],
+  [/\bnasdaq\b/, ["XLK", "XLC"], "las tecnológicas de EE.UU."],
+  [/\bdow( jones)?\b/, ["XLI", "XLF", "XLV"], "las grandes industriales y financieras de EE.UU."],
   [/\b(small ?caps?|russell|empresas (chicas|pequenas))\b/, ["IWM"], "las small caps de EE.UU."],
   [/\b(ee\.? ?uu\.?|eeuu|estados unidos|usa|u\.s\.a?\.?|wall street|norteamerica\w*|americanas?|americanos?)\b|(^|[^a-z])us([^a-z]|$)/,
-    ["SPY", "QQQ", "IWM", "DIA"], "Estados Unidos"],
-  [/\b(semiconductor\w*|chips?)\b/, ["SMH"], "semiconductores"],
-  [/\b(tecnolog\w*|tech|tecnologicas?)\b/, ["XLK", "SMH"], "tecnología"],
+    ["XLK", "XLF", "XLV", "IWM"], "Estados Unidos"],
+  [/\b(semiconductor\w*|chips?)\b/, ["XLK", "EWT"], "tecnología y chips"],
+  [/\b(tecnolog\w*|tech|tecnologicas?)\b/, ["XLK"], "tecnología"],
   [/\bbancos regionales\b/, ["KRE"], "los bancos regionales"],
   [/\b(financier\w*|bancos?|bancari\w*|finanzas)\b/, ["XLF", "KRE"], "el sector financiero"],
-  [/\b(petroleras?|exploracion petrolera)\b/, ["XOP", "XLE"], "las petroleras"],
-  [/\b(energ\w*|petroleo|crudo|oil)\b/, ["XLE", "XOP"], "energía"],
+  [/\b(petroleras?|exploracion petrolera)\b/, ["XLE", "OIH"], "las petroleras"],
+  [/\b(energ\w*|petroleo|crudo|oil)\b/, ["XLE", "OIH"], "energía"],
   [/\bbiotec\w*/, ["XBI"], "biotecnología"],
   [/\b(salud|farma\w*|healthcare|sanitari\w*)\b/, ["XLV", "XBI"], "salud"],
   [/\bconsumo (masivo|basico|basicos|defensivo|esencial)\b/, ["XLP"], "consumo básico"],
@@ -71,7 +74,7 @@ const ALIAS = [
   [/\b(retail|minoristas?|comercio minorista)\b/, ["XRT"], "retail"],
   [/\bindustria(s|l|les)?\b/, ["XLI"], "industria"],
   [/\bmateriales\b/, ["XLB"], "materiales"],
-  [/\b(inmobiliari\w*|real estate|bienes raices|reits?)\b/, ["XLRE", "VNQ"], "inmobiliario"],
+  [/\b(inmobiliari\w*|real estate|bienes raices|reits?)\b/, ["XLRE"], "inmobiliario"],
   [/\b(utilities|servicios publicos|electricas?|energia electrica)\b/, ["XLU"], "servicios públicos"],
   [/\b(comunicaciones?|telecom\w*)\b/, ["XLC"], "comunicaciones"],
   [/\b(constructoras?|viviendas|homebuilders?)\b/, ["ITB"], "las constructoras"],
@@ -80,15 +83,12 @@ const ALIAS = [
   [/\b(mineria|mineras?|metales)\b/, ["XME", "GDX"], "metales y minería"],
   [/\b(oro|mineras de oro|gold)\b/, ["GDX"], "las mineras de oro"],
   [/\b(innovacion|disruptiv\w*|cathie|ark)\b/, ["ARKK"], "innovación disruptiva"],
-  [/\bmomentum\b/, ["MTUM"], "el factor momentum"],
-  [/\b(factor calidad|quality)\b/, ["QUAL"], "el factor calidad"],
-  [/\b(factor valor|value)\b/, ["VTV"], "el factor valor"],
-  [/\b(factor crecimiento|growth)\b/, ["VUG", "IWF"], "el factor crecimiento"],
   [/\b(baja volatilidad|min(ima)? vol(atilidad)?)\b/, ["USMV"], "baja volatilidad"],
   [/\b(argentin\w*|merval|arg)\b/, ["ARGT"], "Argentina"],
   [/\b(brasil\w*|bovespa)\b/, ["EWZ"], "Brasil"],
   [/\bmexic\w*/, ["EWW"], "México"],
-  [/\b(latinoam\w*|latam|america latina|sudamerica\w*)\b/, ["ILF", "EWZ", "EWW", "ARGT"], "Latinoamérica"],
+  [/\b(chile|chilen\w*)\b/, ["ECH"], "Chile"],
+  [/\b(latinoam\w*|latam|america latina|sudamerica\w*)\b/, ["EWZ", "EWW", "ARGT", "ECH"], "Latinoamérica"],
   [/\b(china|chin[oa]s)\b/, ["FXI"], "China"],
   [/\b(japon\w*)\b/, ["EWJ"], "Japón"],
   [/\b(alemania|aleman\w*)\b/, ["EWG"], "Alemania"],
@@ -100,10 +100,20 @@ const ALIAS = [
   [/\baustralia\w*/, ["EWA"], "Australia"],
   [/\bindia\b/, ["INDA"], "India"],
   [/\bcanad\w*/, ["EWC"], "Canadá"],
-  [/\b(europa|europe\w*)\b/, ["EWG", "EWU", "EWL"], "Europa"],
-  [/\b(asia|asiatic\w*)\b/, ["EWJ", "EWY", "EWT", "EWH", "INDA", "FXI"], "Asia"],
-  [/\bemergentes?\b/, ["EEM"], "los emergentes"],
-  [/\b(desarrollados|mercados desarrollados)\b/, ["EFA"], "los desarrollados fuera de EE.UU."],
+  [/\bindonesi\w*/, ["EIDO"], "Indonesia"],
+  [/\b(arabia( saudita)?|saudi\w*)\b/, ["KSA"], "Arabia Saudita"],
+  [/\bsingapur\b/, ["EWS"], "Singapur"],
+  [/\b(polonia|polac\w*)\b/, ["EPOL"], "Polonia"],
+  [/\b(solar|paneles solares)\b/, ["TAN"], "la energía solar"],
+  [/\b(uranio|nuclear)\b/, ["URA"], "el uranio"],
+  [/\b(tierras raras|minerales criticos)\b/, ["REMX"], "las tierras raras"],
+  [/\b(aseguradoras?|seguros)\b/, ["KIE"], "las aseguradoras"],
+  [/\b(dispositivos medicos|equipos medicos|medtech)\b/, ["IHI"], "los dispositivos médicos"],
+  [/\b(agronegocios?|agro|fertilizantes?|granos)\b/, ["MOO"], "los agronegocios"],
+  [/\b(europa|europe\w*)\b/, ["EWG", "EWU", "EWL", "EPOL"], "Europa"],
+  [/\b(asia|asiatic\w*)\b/, ["EWJ", "EWY", "EWT", "EWH", "INDA", "FXI", "EIDO", "EWS"], "Asia"],
+  [/\bemergentes?\b/, ["INDA", "FXI", "EWZ", "EIDO", "KSA"], "los emergentes"],
+  [/\b(desarrollados|mercados desarrollados)\b/, ["EWJ", "EWG", "EWU", "EWA"], "los desarrollados fuera de EE.UU."],
 ];
 
 // Lo que el usuario puede nombrar y el sistema NO mide. Se contesta con
@@ -118,7 +128,7 @@ const FUERA = [
 ];
 // Equivalentes: lo mismo con otro ticker. VOO, IVV y VTI replican el S&P/total
 // de EE.UU.; el sistema mide SPY, que es la misma pregunta.
-const EQUIVALENTE = { VOO: "SPY", IVV: "SPY", VTI: "SPY", USO: "XLE" };
+const EQUIVALENTE = { USO: "XLE" };   // VOO/IVV/VTI→SPY salió con ORDEN 7: SPY ya no se mide
 
 // ── Patrones de intención (sobre el texto normalizado) ────────────────────
 // El rendimiento de MIIA según el régimen de mercado (16-nov-2026).
@@ -195,10 +205,10 @@ const CONCEPTOS = [
 const TEMAS = [
   [/\b(tasas?|fed|reserva federal|powell|bonos?|rendimientos? de los bonos|treasur\w*)\b/, "las tasas de interés", ["XLRE", "XLU", "KRE", "ITB"]],
   [/\b(inflacion|ipc|cpi)\b/, "la inflación", ["XLP", "XLE", "XLRE"]],
-  [/\b(petroleo|crudo|opep|opec)\b/, "el petróleo", ["XLE", "XOP"]],
-  [/\b(inteligencia artificial|nvidia|chatgpt|\bia\b)/, "la inteligencia artificial", ["SMH", "XLK", "QQQ"]],
+  [/\b(petroleo|crudo|opep|opec)\b/, "el petróleo", ["XLE", "OIH"]],
+  [/\b(inteligencia artificial|nvidia|chatgpt|\bia\b)/, "la inteligencia artificial", ["XLK", "EWT", "XLC"]],
   [/\b(guerra|geopolitic\w*|conflicto|tension\w*)\b/, "la geopolítica", ["XLE", "GDX", "JETS"]],
-  [/\b(dolar|emergentes|tipo de cambio)\b/, "el dólar y los emergentes", ["EEM", "EWZ", "ARGT"]],
+  [/\b(dolar|emergentes|tipo de cambio)\b/, "el dólar y los emergentes", ["EWZ", "ARGT", "INDA"]],
   [/\b(elecciones?|milei|gobierno argentino|riesgo pais)\b/, "la política argentina", ["ARGT"]],
   [/\b(recesion|desaceleracion|economia (de )?ee\.? ?uu)\b/, "el ciclo económico", ["XLY", "XLP", "IWM"]],
 ];
@@ -211,7 +221,7 @@ const TEMAS = [
 // en curso, la pregunta va al motor (charla) con el ETF sólo como dato.
 const PAISES = new Set(["Estados Unidos", "Argentina", "Brasil", "México", "Latinoamérica", "China",
   "Japón", "Alemania", "el Reino Unido", "Suiza", "Corea del Sur", "Taiwán", "Hong Kong",
-  "Australia", "India", "Canadá", "Europa"]);
+  "Australia", "India", "Canadá", "Europa", "Chile", "Indonesia", "Arabia Saudita", "Singapur", "Polonia"]);
 const MERCADO_VERBO = /\b(conviene|compr\w*|vend\w*|sub(e|io|iendo)|baj(a|o|ando)|rinde|rindio|cotiz\w*|gan(a|o|ando)|perd\w*|rally|desplom\w*|ranking|puesto|senal\w*|riesgo|noticias?|novedades|fuerte|debil|mejor|peor|lider\w*)\b/;
 const FUERA_DEL_MERCADO = /\b(futbol\w*|mundial\w*|seleccion|messi|maradona|scaloni|copa|goles?|partidos?|equipos?|hinchas?|musica|cancion\w*|bandas?|rock|cumbia|tango|peliculas?|series|libros?|comidas?|asado|vinos?|empanadas?|mate|cocina|clima|turismo|viaj\w*|playas?|cultura|historia|idioma|gente|ciudad\w*|paisaje\w*|arte|deportes?|tenis|basquet|rugby|formula 1|literatura|escritor\w*|actor\w*|actriz|jugador\w*|campeon\w*|autos?|celular\w*|videojuego\w*|cantante\w*|artista\w*|recetas?|mascotas?|perros?|gatos?|pelis?)\b/;
 

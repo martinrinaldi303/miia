@@ -2203,163 +2203,203 @@ RANK_IC_DIAS      = 180   # cota de la consulta; la serie vive en el Excel
 RANK_IC_HORIZONTE = 1     # sesiones hacia adelante
 
 
+# ── RANK IC POR HORA (ORDEN 7, 27-nov-2026, decidido por Martín) ─────────────
+# Reemplaza al rank IC diario. Cada ventana es UNA hora de Nueva York dentro de
+# la rueda (H = 10…14): el score medio de cada instrumento en [H, H+1) contra su
+# retorno relativo en [H+1, H+2) — la hora SIGUIENTE, sin cruzar el cierre. Mismo
+# Spearman, misma vara equiponderada y mismos nombres de campo que antes, así que
+# la web, el chat y la planilla siguen leyendo igual.
+#
+# ⚠️ Las 5 horas de un día comparten el clima del mercado: el margen de error
+# (`rank_ic_min_detectable`, `rank_ic_t`, `rank_ic_significativo`) se calcula
+# AGRUPANDO POR DÍA, con la t de Student. Contar cada hora como independiente
+# inflaría la confianza. Medido sobre el volcado del 24-nov: +0,042 ± 0,059 por
+# día contra ± 0,048 por hora (autocorrelación entre horas +0,07).
+#
+# Es un CORTE en la serie del rank IC: el diario y el horario no se comparan.
+# RANK_IC_DESDE fija desde cuándo se mide (el día del corte de ORDEN 7).
+RANK_IC_DESDE = os.getenv("RANK_IC_DESDE", "2026-10-12")
+RANK_IC_HORAS = (10, 11, 12, 13, 14)
+_RIC_TTL = 900
+_ric_cache: dict = {"ts": 0.0, "datos": None}
+try:
+    from zoneinfo import ZoneInfo as _ZoneInfo
+    _TZ_BASE = _ZoneInfo(os.getenv("MIIA_TZ_BASE", "Europe/Berlin"))   # hora de la base (la del server)
+    _TZ_NY = _ZoneInfo("America/New_York")
+except Exception:                       # sin tzdata: el rank IC queda vacío, no se cae el endpoint
+    _TZ_BASE = _TZ_NY = None
+
+
+def _ric_por_dia(pares: list) -> dict:
+    """pares = [(fecha, ic)] → media, desvío, t y margen agrupando por día."""
+    por_dia: dict = {}
+    for f, ic in pares:
+        por_dia.setdefault(f, []).append(ic)
+    medias = [sum(v) / len(v) for _, v in sorted(por_dia.items())]
+    n = len(medias)
+    if n < 2:
+        return {"dias": n}
+    m = sum(medias) / n
+    sd = math.sqrt(sum((x - m) ** 2 for x in medias) / (n - 1))
+    err = sd / math.sqrt(n)
+    mde = _t975(n - 1) * err
+    return {"dias": n, "media": m, "desvio": sd,
+            "t": (m / err) if err > 0 else None, "mde": mde,
+            "signif": bool(m - mde > 0) if err > 0 else None}
+
+
 async def _rank_ic():
-    """Calcula el rank IC sobre las sesiones con datos. Nunca tira excepción."""
+    """Rank IC por hora dentro de la rueda. Cacheado 15 min. Nunca tira excepción."""
+    ahora = time.time()
+    if _ric_cache["datos"] is not None and ahora - _ric_cache["ts"] < _RIC_TTL:
+        return _ric_cache["datos"]
     try:
+        if _TZ_NY is None:
+            return rank_ic.serie_ic([])
         etfs  = tuple(sorted(_UNIVERSO))
         marks = ",".join(["%s"] * len(etfs))
 
-        # `score` está SIEMPRE en NULL para lo viejo (0 de 102.971 filas de
-        # septiembre): el número que toma la decisión sobrevivía sólo dentro de
-        # una frase en castellano, «(ensemble=0.6123 > umbral=0.42)».
-        # class25B ya lo escribe en la columna desde el corte del 12-oct, así
-        # que el COALESCE de abajo es el puente entre las dos épocas y se puede
-        # sacar cuando no queden filas viejas.
-        #
-        # Se extrae con SUBSTRING_INDEX y no con REGEXP_SUBSTR: las funciones de
-        # texto son estándar y baratas; el regex de MySQL 8 es ICU y cambia de
-        # comportamiento entre versiones. `LOCATE(...) > 0` en vez de `LIKE
-        # '%…%'` porque esta consulta lleva parámetros y un `%` literal habría
-        # que escribirlo `%%` — una fuente de errores mudos.
+        # Score medio por (día, hora del SERVER, instrumento). Agrupado en MySQL:
+        # vuelven ~50 filas por hora de rueda, no las ~16.000 decisiones del día.
         filas = await db_exec(f"""
-            SELECT DATE(ts_decision) AS dia, ticker,
+            SELECT DATE(ts_decision) AS dia, HOUR(ts_decision) AS h, ticker,
                    AVG(CASE WHEN score IS NOT NULL THEN score
                             ELSE CAST(SUBSTRING_INDEX(
                                    SUBSTRING_INDEX(razon,'ensemble=',-1),' ',1)
-                                 AS DECIMAL(10,6)) END) AS sc,
-                   COUNT(*) AS n
+                                 AS DECIMAL(10,6)) END) AS sc
             FROM cognitive_decisions
-            WHERE ts_decision >= NOW() - INTERVAL %s DAY
+            WHERE ts_decision >= %s
               AND (temperatura IS NULL OR temperatura <> 'shadow')
               AND ticker IN ({marks})
-              -- POST-CORTE SOLAMENTE. El rank IC pool-eaba 180 días = brazo de
-              -- control (13 instrumentos, banda) + régimen nuevo (50, ranking),
-              -- contra la regla «no mezclar antes y después del corte». La tesis
-              -- ya filtra así (decision_modo); el rank IC no lo hacía, y por eso
-              -- σ salía 0,30 —inflada por las ventanas de 13— y el ancho medio
-              -- daba 21,5 en vez de 50 (medido 2-nov: 50 instrumentos/rueda
-              -- post-corte, pero el promedio lo hundían las ventanas pre-corte).
-              -- Con el filtro, σ refleja los 50 del régimen nuevo (~0,14).
               AND decision_modo = 'ranking'
               AND (score IS NOT NULL OR LOCATE('ensemble=', razon) > 0)
-            GROUP BY DATE(ts_decision), ticker
-            ORDER BY dia ASC
-        """, (RANK_IC_DIAS,) + etfs) or []
+            GROUP BY DATE(ts_decision), HOUR(ts_decision), ticker
+        """, (RANK_IC_DESDE,) + etfs) or []
 
-        scores: dict = {}
+        # Último precio de cada (instrumento, día, hora del server): el mismo
+        # patrón MAX(ts) + JOIN de `_cierres_diarios`, una fila por hora.
+        precios = await db_exec(f"""
+            SELECT t.ticker, t.mx AS ts, p.precio
+            FROM (SELECT ticker, MAX(ts) AS mx
+                  FROM precios
+                  WHERE precio IS NOT NULL AND precio > 0
+                    AND ts >= %s AND ticker IN ({marks})
+                  GROUP BY ticker, DATE(ts), HOUR(ts)) t
+            JOIN precios p ON p.ticker = t.ticker AND p.ts = t.mx
+        """, (RANK_IC_DESDE,) + etfs) or []
+
+        def a_ny(dt):
+            return dt.replace(tzinfo=_TZ_BASE).astimezone(_TZ_NY)
+
+        scores: dict = {}                 # (fecha NY, H) -> {ticker: score}
         for r in filas:
             if r.get("sc") is None:
                 continue
-            scores.setdefault(str(r["dia"]), {})[str(r["ticker"])] = float(r["sc"])
-        if not scores:
-            return rank_ic.serie_ic([])
+            d = r["dia"]
+            t = a_ny(datetime(d.year, d.month, d.day, int(r["h"]), 30))
+            if t.weekday() > 4 or t.hour not in RANK_IC_HORAS:
+                continue
+            scores.setdefault((t.date().isoformat(), t.hour), {})[str(r["ticker"])] = float(r["sc"])
 
-        # Retornos diarios por instrumento, de los cierres ya cacheados.
+        ult: dict = {}                    # (ticker, fecha NY, hora NY) -> (ts NY, precio)
+        for r in precios:
+            t = a_ny(r["ts"])
+            k = (str(r["ticker"]), t.date().isoformat(), t.hour)
+            if k not in ult or t > ult[k][0]:
+                ult[k] = (t, float(r["precio"]))
+
+        def precio_en(tk, f, H):
+            """Precio al cerrar la hora H de NY: el último de [H, H+1), si es de su última media hora."""
+            v = ult.get((tk, f, H))
+            if not v or v[0].minute < 30:
+                return None
+            return v[1]
+
+        ahora_ny = datetime.now(_TZ_NY)
+        ventanas, pares, ic_mkt = [], [], []
+        por_hora: dict = {}
+        for (f, H) in sorted(scores):
+            if H + 2 > 16:
+                continue
+            fin = datetime.fromisoformat(f).replace(hour=H + 2, tzinfo=_TZ_NY)
+            if fin > ahora_ny:            # la hora que se mide todavía no cerró
+                continue
+            brutos = {}
+            for tk in scores[(f, H)]:
+                p1, p2 = precio_en(tk, f, H), precio_en(tk, f, H + 1)
+                if p1 and p2:
+                    brutos[tk] = p2 / p1 - 1.0
+            if len(brutos) < 2:
+                continue
+            rel = rank_ic.retornos_relativos(brutos)
+            seccion = [(tk, scores[(f, H)][tk], rel[tk]) for tk in rel]
+            ventanas.append(seccion)
+            ic = rank_ic.ic_de_ventana(seccion)
+            if ic is not None:
+                pares.append((f, ic))
+                por_hora.setdefault(H, []).append(ic)
+                ic_mkt.append((ic, sum(brutos.values()) / len(brutos)))
+
+        out = rank_ic.serie_ic(ventanas)          # por hora: rank_ic_serie, instrumentos, sin_orden
+        dia = _ric_por_dia(pares)
+        if dia.get("dias", 0) >= 2:
+            out["rank_ic"]                = round(dia["media"], 4)
+            out["rank_ic_desvio"]         = round(dia["desvio"], 4)
+            out["rank_ic_t"]              = round(dia["t"], 2) if dia["t"] is not None else None
+            out["rank_ic_min_detectable"] = round(dia["mde"], 4)
+            out["rank_ic_significativo"]  = dia["signif"]
+        out["rank_ic_metodo"]   = "horario"
+        out["rank_ic_desde"]    = RANK_IC_DESDE
+        out["rank_ic_dias"]     = dia.get("dias", 0)
+        out["rank_ic_por_hora"] = {f"{h:02d}": round(sum(v) / len(v), 4)
+                                   for h, v in sorted(por_hora.items())}
+        ics = [ic for _, ic in pares]
+        out["rank_ic_autocorr"] = None
+        if len(ics) >= 3:
+            m = sum(ics) / len(ics)
+            den = sum((x - m) ** 2 for x in ics)
+            if den > 0:
+                out["rank_ic_autocorr"] = round(sum((ics[i] - m) * (ics[i + 1] - m)
+                                                    for i in range(len(ics) - 1)) / den, 3)
+        rho = rank_ic.correlacion([a for a, _ in ic_mkt], [b for _, b in ic_mkt])
+        out["rank_ic_corr_mercado"] = round(rho, 3) if rho is not None else None
+        # El IC neutral a beta se calculaba con betas diarias: no aplica a ventanas
+        # de una hora. Los campos quedan en null para que nadie lea un número viejo.
+        for k in ("rank_ic_beta_neutro", "rank_ic_beta_neutro_desvio",
+                  "rank_ic_beta_neutro_min_detectable", "rank_ic_beta_neutro_significativo",
+                  "rank_ic_beta_neutro_ventanas"):
+            out[k] = None
+
+        # Por régimen: el de la sesión ANTERIOR (promedio de los 50 en el día),
+        # con el mismo corte de ±0,3 % y el margen agrupado por día.
         series = await _cierres_diarios()
-        rets: dict = {}
+        ret_dia: dict = {}
         for tk, serie in series.items():
             prev = None
-            for f, pr in serie:
-                if prev is not None and prev > 0:
-                    rets.setdefault(f.strftime("%Y-%m-%d"), {})[tk] = pr / prev - 1.0
+            for fch, pr in serie:
+                if prev:
+                    ret_dia.setdefault(fch.strftime("%Y-%m-%d"), []).append(pr / prev - 1.0)
                 prev = pr
-
-        # ⚠️ Los días SIN SESIÓN hay que sacarlos, y no se ven solos. El sábado
-        # y el domingo `precios` sigue teniendo filas —class7 publica igual,
-        # ~15 mensajes por minuto— pero el precio no cambia, así que los 13
-        # retornos dan 0 y el retorno relativo también. Una ventana así no tiene
-        # orden que medir: el Spearman no existe, y si se la contara como
-        # ventana válida con IC 0 diluiría el promedio hacia cero sin aportar
-        # una sola observación. Medido sobre el volcado: 25 de 78 días.
-        for d in [d for d, r in rets.items()
-                  if not r or max(abs(x) for x in r.values()) == 0.0]:
-            del rets[d]
-
-        # ⚠️ La sesión de HOY no está cerrada (16-nov-2026). `_cierres_diarios`
-        # trae «el último tick del día en curso», así que la ventana de ayer se
-        # medía contra la rueda de hoy A MEDIO CAMINO: su IC cambiaba durante el
-        # día (0,0161 → 0,0150 entre dos lecturas del mismo lunes) y el panel
-        # publicaba un número que todavía no existía. Sólo sesiones cerradas.
-        hoy = datetime.now().strftime("%Y-%m-%d")
-        sesiones = sorted(d for d in rets if d < hoy)
-        if len(sesiones) < 2:
-            return rank_ic.serie_ic([])
-
-        H = max(1, int(RANK_IC_HORIZONTE))
-        ventanas, usada_hasta = [], ""
-        # Diagnóstico de beta (16-nov-2026): el mismo IC contra el retorno
-        # RESIDUAL (r − β·mercado), y cuánto sigue el IC de cada día al mercado.
-        ventanas_res, ic_y_mercado = [], []
-        # IC por régimen (16-nov-2026): el régimen es el de la sesión ANTERIOR a la
-        # medida —lo que el sistema sabía al decidir—, por el promedio de los 50:
-        # > +0,3 % alcista, < −0,3 % bajista, entre medio lateral.
-        por_regimen: dict = {"alcista": [], "lateral": [], "bajista": []}
-        for dia in sorted(scores):
-            fut = [s for s in sesiones if s > dia][:H]
-            if len(fut) < H:
-                continue          # todavía no venció: no se inventa el futuro
-            # Sin solape: lo que se compara es el PERÍODO REALIZADO, no el día
-            # de la decisión. Con H = 1 las ventanas de dos días seguidos miden
-            # sesiones distintas y las dos valen; con H = 2 la de mañana
-            # compartiría una sesión con la de hoy y hay que saltearla. Mirar el
-            # día en vez del período descartaba la mitad de la muestra.
-            if fut[0] <= usada_hasta:
+        sesiones = sorted(d for d, v in ret_dia.items() if v and max(abs(x) for x in v) > 0)
+        por_reg: dict = {"alcista": [], "lateral": [], "bajista": []}
+        for f, ic in pares:
+            prev = [d for d in sesiones if d < f]
+            if not prev:
                 continue
-            # Retorno compuesto de las H sesiones, por instrumento. Sólo los que
-            # cotizaron las H sesiones — un instrumento al que le falte un día
-            # no es comparable con los demás.
-            acum: dict = {}
-            for i, s in enumerate(fut):
-                for tk, r in rets[s].items():
-                    if i == 0:
-                        acum[tk] = 1.0 + r
-                    elif tk in acum:
-                        acum[tk] *= (1.0 + r)
-                if i > 0:
-                    acum = {t: v for t, v in acum.items() if t in rets[s]}
-            brutos = {t: v - 1.0 for t, v in acum.items()}
-            rel = rank_ic.retornos_relativos(brutos)
-            seccion = [(tk, sc, rel[tk]) for tk, sc in scores[dia].items()
-                       if tk in rel]
-            if seccion:
-                ventanas.append(seccion)
-                usada_hasta = fut[-1]
-                mkt = sum(brutos.values()) / len(brutos) if brutos else 0.0
-                ic_d = rank_ic.ic_de_ventana(seccion)
-                if ic_d is not None:
-                    ic_y_mercado.append((ic_d, mkt))
-                    previas = [d for d in sesiones if d < fut[0]]
-                    if previas and rets.get(previas[-1]):
-                        mp = sum(rets[previas[-1]].values()) / len(rets[previas[-1]]) * 100
-                        por_regimen["alcista" if mp > 0.3 else "bajista" if mp < -0.3 else "lateral"].append(seccion)
-                res = rank_ic.retornos_residuales(brutos, rank_ic.betas_previas(rets, fut[0]))
-                sec_res = [(tk, sc, res[tk]) for tk, sc in scores[dia].items() if tk in res]
-                if sec_res:
-                    ventanas_res.append(sec_res)
-
-        out = rank_ic.serie_ic(ventanas)
-        # ⚠️ Leer junto al rank IC oficial. Si `rank_ic_corr_mercado` es alto
-        # (|ρ| > ~0,5), el IC de cada día lo decide hacia dónde fue el mercado:
-        # el ranking está ordenando por beta, y el promedio ~0 con σ ~0,3 es
-        # eso, no ruido. El IC neutral a beta es el que mide selección.
-        neutro = rank_ic.serie_ic(ventanas_res)
-        out["rank_ic_beta_neutro"]                = neutro["rank_ic"]
-        out["rank_ic_beta_neutro_desvio"]         = neutro["rank_ic_desvio"]
-        out["rank_ic_beta_neutro_min_detectable"] = neutro["rank_ic_min_detectable"]
-        out["rank_ic_beta_neutro_significativo"]  = neutro["rank_ic_significativo"]
-        out["rank_ic_beta_neutro_ventanas"]       = neutro["rank_ic_ventanas"]
-        rho = rank_ic.correlacion([a for a, _ in ic_y_mercado], [b for _, b in ic_y_mercado])
-        out["rank_ic_corr_mercado"] = round(rho, 3) if rho is not None else None
-        # Leer cada régimen con SU mínimo detectable: con pocas ruedas por régimen
-        # el margen es enorme, y elegir el mejor de tres después de mirarlos es la
-        # forma canónica de fabricar un falso positivo.
-        out["rank_ic_por_regimen"] = {
-            k: {kk: v[kk] for kk in ("rank_ic", "rank_ic_ventanas", "rank_ic_min_detectable", "rank_ic_significativo")}
-            for k, v in ((k, rank_ic.serie_ic(vs)) for k, vs in por_regimen.items())
-        }
+            mp = sum(ret_dia[prev[-1]]) / len(ret_dia[prev[-1]]) * 100
+            por_reg["alcista" if mp > 0.3 else "bajista" if mp < -0.3 else "lateral"].append((f, ic))
+        reg_out = {}
+        for k, ps in por_reg.items():
+            d = _ric_por_dia(ps)
+            reg_out[k] = {"rank_ic": round(d["media"], 4) if "media" in d else None,
+                          "rank_ic_ventanas": len(ps),
+                          "rank_ic_min_detectable": round(d["mde"], 4) if "mde" in d else None,
+                          "rank_ic_significativo": d.get("signif")}
+        out["rank_ic_por_regimen"] = reg_out
+        _ric_cache.update({"ts": ahora, "datos": out})
         return out
     except Exception as e:
-        log.warning("rank IC: %s", e)
+        log.warning("rank IC (por hora): %s", e)
         return rank_ic.serie_ic([])
 
 

@@ -15,7 +15,7 @@
 //   Medido sobre el volcado del 15-sep (31.529 ventanas): difieren 0,11 pp a
 //   24 h y 0,19 pp a 48 h, y **le cambian el signo al 4,3 % / 10,8 % de las
 //   ventanas**. Cada signo dado vuelta es una etiqueta `absoluto` equivocada
-//   que después entrena a class23/24 (ver defecto 10 en las notas internas).
+//   que después entrena a class23/24 (ver defecto 10 en CLAUDE.md).
 //
 // Cómo lo prueba: importa class43 DE VERDAD (modo módulo, sin Redis ni MySQL),
 // le inyecta una base falsa que responde con el equiponderado real y le pasa
@@ -35,6 +35,23 @@ import { fileURLToPath } from "url";
 
 const AQUI  = path.dirname(fileURLToPath(import.meta.url));
 const DATOS = JSON.parse(fs.readFileSync(path.join(AQUI, "datos", "precios_ventanas.json"), "utf8"));
+
+// ORDEN 7 (30-nov-2026): el fixture es del universo de 13 y trae SPY y QQQ, que
+// salieron. class43 promedia SÓLO los instrumentos del universo vigente, así que
+// el fixture se filtra a esos y los dos retornos esperados se recalculan con las
+// mismas fórmulas con que se generaron (verificado: reproducen los guardados).
+{
+  const { TICKERS } = await import("../../scripts/universo.js");
+  const enUniverso = new Set(TICKERS.map(t => String(t).toUpperCase()));
+  for (const c of DATOS.casos) {
+    const k = Object.keys(c.p0).filter(t => enUniverso.has(t.toUpperCase()) && c.p1[t] != null);
+    c.p0 = Object.fromEntries(k.map(t => [t, c.p0[t]]));
+    c.p1 = Object.fromEntries(k.map(t => [t, c.p1[t]]));
+    const m = o => k.reduce((s, t) => s + o[t], 0) / k.length;
+    c.ret_equiponderado    = k.reduce((s, t) => s + c.p1[t] / c.p0[t] - 1, 0) / k.length;
+    c.ret_precio_ponderado = m(c.p1) / m(c.p0) - 1;
+  }
+}
 
 // ── Silenciar el log del módulo ──────────────────────────────────────────
 // class38 y class43 escriben una línea por verificación: ~150 de ruido que

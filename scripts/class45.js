@@ -150,7 +150,6 @@ const TICKER_MAP = [
   // Brasil
   { ticker: "EWZ",  keywords: ["brazil","brasil","petrobras","lula","bolsonaro","ibovespa","real","ewz","vale","itau"] },
   // Latinoamérica (regional)
-  { ticker: "ILF",  keywords: ["latin america","latinoamerica","latam","mexico","chile","colombia","peru","emerging markets","mercados emergentes","ilf"] },
 
   // ── Los 37 del 26-sep-2026 ──────────────────────────────────────────────
   // Antes esta tabla tenía 13 entradas y el universo pasó a 50: los otros 37
@@ -164,13 +163,8 @@ const TICKER_MAP = [
   // Sectores que faltaban
   { ticker: "XLP",  keywords: ["consumer staples","procter","coca-cola","pepsico","costco","supermarket","grocery","household goods","tobacco","xlp"] },
   // Índices amplios de EE.UU.
-  { ticker: "SPY",  keywords: ["s&p 500","sp500","wall street","broad market","index fund","spdr","spy etf"] },
-  { ticker: "QQQ",  keywords: ["nasdaq","nasdaq 100","megacap tech","qqq"] },
   { ticker: "IWM",  keywords: ["small cap","small-cap","russell 2000","iwm"] },
-  { ticker: "DIA",  keywords: ["dow jones","dow industrials","blue chip","dia etf"] },
   // Internacionales amplios
-  { ticker: "EFA",  keywords: ["developed markets","eafe","international equities","efa etf"] },
-  { ticker: "EEM",  keywords: ["emerging market equities","em equities","eem etf"] },
   // Países
   { ticker: "EWJ",  keywords: ["japan","japanese stocks","nikkei","topix","bank of japan","yen","ewj"] },
   { ticker: "EWG",  keywords: ["germany","german stocks","dax","bundesbank","ewg"] },
@@ -185,10 +179,7 @@ const TICKER_MAP = [
   { ticker: "EWC",  keywords: ["canada","canadian stocks","tsx","bank of canada","loonie","ewc"] },
   { ticker: "EWW",  keywords: ["mexico","mexican stocks","bolsa mexicana","banxico","peso mexicano","eww"] },
   // Industrias y temas
-  { ticker: "SMH",  keywords: ["semiconductor stocks","chipmaker","chip stocks","foundry","wafer","asml","smh"] },
   { ticker: "XBI",  keywords: ["biotech stocks","biotechnology","clinical trial","gene therapy","fda approval","xbi"] },
-  { ticker: "VNQ",  keywords: ["reits","real estate investment trust","vnq"] },
-  { ticker: "XOP",  keywords: ["oil exploration","shale","upstream","drilling","rig count","xop"] },
   { ticker: "KRE",  keywords: ["regional bank","regional banks","community bank","deposit flight","kre"] },
   { ticker: "ITB",  keywords: ["homebuilder","home construction","housing starts","lennar","d.r. horton","itb"] },
   { ticker: "JETS", keywords: ["airline","airlines","air travel","delta air","united airlines","jet fuel","jets etf"] },
@@ -198,12 +189,20 @@ const TICKER_MAP = [
   { ticker: "XRT",  keywords: ["retailers","retail sales","department store","e-commerce sales","xrt"] },
   { ticker: "ARKK", keywords: ["disruptive innovation","cathie wood","ark invest","arkk"] },
   // Factores
-  { ticker: "MTUM", keywords: ["momentum factor","momentum stocks","mtum"] },
-  { ticker: "QUAL", keywords: ["quality factor","quality stocks","qual etf"] },
-  { ticker: "VTV",  keywords: ["value stocks","value factor","value investing","vtv"] },
-  { ticker: "VUG",  keywords: ["growth stocks","growth factor","vug"] },
   { ticker: "USMV", keywords: ["low volatility","minimum volatility","defensive stocks","usmv"] },
-  { ticker: "IWF",  keywords: ["large cap growth","russell 1000 growth","iwf"] },
+  // ── ORDEN 7 (27-nov-2026): los 12 que entran ──
+  { ticker: "EIDO", keywords: ["indonesia","indonesian stocks","jakarta","rupiah","eido"] },
+  { ticker: "KSA",  keywords: ["saudi arabia","saudi stocks","tadawul","aramco","riyadh","ksa etf"] },
+  { ticker: "TAN",  keywords: ["solar energy","solar panel","solar stocks","first solar","enphase","tan etf"] },
+  { ticker: "ECH",  keywords: ["chile","chilean stocks","santiago stock","chilean peso","codelco","ech etf"] },
+  { ticker: "IHI",  keywords: ["medical device","medical devices","medtech","intuitive surgical","stryker","medtronic","ihi"] },
+  { ticker: "REMX", keywords: ["rare earth","rare earths","critical minerals","strategic metals","mp materials","remx"] },
+  { ticker: "KIE",  keywords: ["insurer","insurers","insurance stocks","underwriting","reinsurance","kie etf"] },
+  { ticker: "EWS",  keywords: ["singapore","singaporean stocks","straits times","dbs group","ews etf"] },
+  { ticker: "MOO",  keywords: ["agribusiness","fertilizer","crop prices","deere","grain prices","moo etf"] },
+  { ticker: "EPOL", keywords: ["poland","polish stocks","warsaw stock","zloty","epol"] },
+  { ticker: "URA",  keywords: ["uranium","nuclear power","nuclear fuel","cameco","kazatomprom","ura etf"] },
+  { ticker: "OIH",  keywords: ["oilfield services","oil services","schlumberger","halliburton","baker hughes","offshore drilling","oih"] },
 ];
 
 // ── Guarda: la tabla tiene que cubrir el universo ──────────────────────────

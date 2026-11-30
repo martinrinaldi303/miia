@@ -87,13 +87,16 @@ chequear("con menos de 15 sesiones previas no inventa una beta", rank_ic.betas_p
 
 print("\n4 · guardas sobre miia_chatbot.py")
 src = open(os.path.join(RAIZ, "MIIA", "miia_chatbot.py"), encoding="utf-8").read()
-cuerpo = src[src.index("async def _rank_ic"):src.index("def _ventaja_vs_azar")]
-chequear("el rank IC sólo usa sesiones CERRADAS (excluye la de hoy)",
-         'hoy = datetime.now().strftime("%Y-%m-%d")' in cuerpo and "if d < hoy" in cuerpo)
+cuerpo = src[src.index("# ── RANK IC POR HORA"):src.index("def _ventaja_vs_azar")]
+# ORDEN 7 (27-nov-2026): el rank IC del endpoint pasó a ser POR HORA dentro de la rueda.
+chequear("el rank IC sólo usa horas CERRADAS (la que se mide ya terminó)",
+         "if fin > ahora_ny" in cuerpo)
+chequear("el margen se calcula agrupando por día, no por hora", "_ric_por_dia(pares)" in cuerpo)
 chequear("sigue midiendo sólo el brazo nuevo (decision_modo = 'ranking')", "decision_modo = 'ranking'" in cuerpo)
 chequear("publica el IC neutral a beta y la correlación con el mercado",
          '"rank_ic_beta_neutro"' in cuerpo and '"rank_ic_corr_mercado"' in cuerpo)
-chequear("la beta se estima con las sesiones ANTERIORES a la ventana", "betas_previas(rets, fut[0])" in cuerpo)
+chequear("la hora medida es la SIGUIENTE a la del score (sin mirar el futuro)",
+         "precio_en(tk, f, H), precio_en(tk, f, H + 1)" in cuerpo)
 
 print(f"\n{'PASA' if falla == 0 else 'FALLA'} — el rank IC y la beta  ({ok + falla} checks, {falla} fallas)")
 sys.exit(1 if falla else 0)

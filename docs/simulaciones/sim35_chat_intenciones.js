@@ -82,7 +82,7 @@ const CASOS = [
   ["¿conviene invertir ahora?", "resumen", [], null, { subtipo: "conviene" }],
   ["¿qué opinás de bitcoin?", "fuera_universo", [], null],
   ["riesgo de XLK", "riesgo", ["XLK"], null],
-  ["precio de SPY", "precio", ["SPY"], null],
+  ["precio de XLV", "precio", ["XLV"], null],
   ["noticias de Argentina", "noticias", [], "Argentina"],
   ["¿la fed va a bajar tasas?", "libre", [], null, { subtipo: "tema" }],
   ["que tal tecnología?", "opinion", [], "tecnología"],
@@ -90,7 +90,7 @@ const CASOS = [
   ["armame un portfolio", "portfolio", [], null],
   ["¿estamos en un mercado bajista?", "regimen", [], null],
   ["explicame por qué XLE", "porque", ["XLE"], null],
-  ["VOO o QQQ", "comparar", ["QQQ", "SPY"], null],
+  ["XLC o XLK", "comparar", ["XLC", "XLK"], null],
   ["¿qué de Latinoamérica está más fuerte?", "ranking", [], "Latinoamérica", { direccion: "mejor" }],
 ];
 for (const [frase, intencion, tks, grupo, extra = {}] of CASOS) {
@@ -103,7 +103,7 @@ for (const [frase, intencion, tks, grupo, extra = {}] of CASOS) {
 }
 chequear("«buen dia» NO dispara el ticker DIA", cl("buen dia").intencion === "saludo" && !cl("buen dia que tal").tickers.includes("DIA"));
 chequear("«el uso del dinero» NO dispara USO", !JSON.stringify(cl("el uso del dinero").fuera).includes("USO"));
-chequear("«DIA» en mayúsculas SÍ es el Dow", cl("¿qué opinás de DIA?").tickers.includes("DIA"));
+chequear("«JETS» en mayúsculas SÍ es el ticker", cl("¿qué opinás de JETS?").tickers.includes("JETS"));
 
 const prev = { intencion: "opinion", tickers: ["XLK"] };
 const h1 = cl("¿y el riesgo?", { previo: prev });
@@ -112,9 +112,9 @@ const h2 = cl("¿por qué?", { previo: prev });
 chequear("«¿por qué?» hereda XLK", h2.intencion === "porque" && h2.tickers[0] === "XLK");
 const h3 = cl("¿y XLF?", { previo: { intencion: "riesgo", tickers: ["XLK"] } });
 chequear("«¿y XLF?» repite la pregunta anterior (riesgo) con XLF", h3.intencion === "riesgo" && h3.tickers[0] === "XLF");
-const h4 = cl("y comparado con QQQ?", { previo: prev });
-chequear("«y comparado con QQQ?» compara con lo anterior", h4.intencion === "comparar" && h4.tickers.includes("XLK") && h4.tickers.includes("QQQ"));
-const h5 = cl("dale", { previo: prev, oferta: { intencion: "comparar", tickers: ["XLK", "SPY"] } });
+const h4 = cl("y comparado con XLC?", { previo: prev });
+chequear("«y comparado con XLC?» compara con lo anterior", h4.intencion === "comparar" && h4.tickers.includes("XLK") && h4.tickers.includes("XLC"));
+const h5 = cl("dale", { previo: prev, oferta: { intencion: "comparar", tickers: ["XLK", "XLV"] } });
 chequear("«dale» ejecuta la propuesta de MIIA", h5.intencion === "seguir" && h5.destino?.intencion === "comparar");
 const h6 = cl("contame más", { previo: prev });
 chequear("«contame más» amplía con información NUEVA (opinión → porqué)", h6.destino?.intencion === "porque" && h6.destino?.detalle === 2);
@@ -171,7 +171,7 @@ for (const t of U.TICKERS) {
   cot[t] = { cambio: DEF.includes(t) ? c / 3 + 1.5 : CIC.includes(t) ? c / 3 - 1.2 : c, precio: 20 + rnd() * 300, ts: AHORA - 60000 };
 }
 const orden = [...U.TICKERS].sort(() => rnd() - 0.5);
-orden.forEach((t, i) => { rk[t] = { senal: i < 8 ? "BUY" : i >= 42 ? "SELL" : "HOLD", puesto: i, n: 50, k: 8, conf: 0.9, ts: AHORA - 90000 }; });
+orden.forEach((t, i) => { rk[t] = { senal: i < 8 ? "BUY" : i >= orden.length - 8 ? "SELL" : "HOLD", puesto: i, n: orden.length, k: 8, conf: 0.9, ts: AHORA - 90000 }; });
 const RAW = {
   ahora: AHORA, instrumentos: U.INSTRUMENTOS, cotizaciones: cot, ranking: rk, riesgo: 0.72,
   amplitud: Array.from({ length: 20 }, (_, i) => ({ ts: AHORA - (20 - i) * 300000, positivos: 33 - i, n: 50, media: 0 })),
@@ -184,12 +184,12 @@ const P = E.armarPanel(RAW);
 
 // ── 3 ────────────────────────────────────────────────────────────────────
 seccion("3 · La evidencia");
-const top = orden[0], fondo = orden[49], medio = orden[25];
+const top = orden[0], fondo = orden[orden.length - 1], medio = orden[Math.floor(orden.length / 2)];
 chequear("el 1° del ranking queda en zona «arriba»", E.vistaTicker(top, P).rank.zona === "arriba" && E.vistaTicker(top, P).rank.puesto === 1);
 chequear("el último queda en zona «abajo»", E.vistaTicker(fondo, P).rank.zona === "abajo");
 chequear("el del medio queda en zona «medio»", E.vistaTicker(medio, P).rank.zona === "medio");
 const hoy = E.agregadoHoy(P);
-chequear("agregado del día sobre los 50", hoy.n === 50 && hoy.positivos + hoy.negativos <= 50);
+chequear(`agregado del día sobre los ${U.TICKERS.length}`, hoy.n === U.TICKERS.length && hoy.positivos + hoy.negativos <= U.TICKERS.length);
 chequear("el relativo es cambio − promedio", Math.abs(E.vistaTicker("XLK", P).hoy.relativo - (cot.XLK.cambio - hoy.media)) < 1e-9);
 const pts = E.patrones(P);
 chequear("detecta la rotación hacia defensivos inyectada", pts.some(p => p.clave === "defensivos"), pts.map(p => p.clave).join(", "));
@@ -198,7 +198,7 @@ chequear("guarda anti-inflado: un acierto de 97 % se descarta", E.normalizarMetr
   "el «97 %» de backtesting_stats no puede colarse");
 chequear("un acierto de 52,7 % pasa", E.normalizarMetricas({ accuracy_directional: 52.7, base_rate: 51 })?.acc === 52.7);
 const evUS = E.evidencia(cl("¿Qué opinás del mercado de US?"), P);   // 26-nov: sin «mercado», un país va a la charla
-chequear("«¿qué opinás de US?» trae datos de SPY, QQQ, IWM y DIA", evUS.suficiente && evUS.datos.grupos[0].vistas.length === 4);
+chequear("«¿qué opinás de US?» trae datos de XLK, XLF, XLV e IWM", evUS.suficiente && evUS.datos.grupos[0].vistas.length === 4);
 chequear("los hechos van acotados (≤ 8 líneas)", evUS.hechos.length <= 8);
 const frio = E.armarPanel({ ahora: AHORA, instrumentos: U.INSTRUMENTOS, mercado: E.estadoNYSE(new Date(AHORA)) });
 chequear("sin datos, la evidencia lo dice (suficiente = false)", E.evidencia(cl("¿qué opinás de XLK?"), frio).suficiente === false);
@@ -211,7 +211,7 @@ const CONSEJO = /(te recomiendo (comprar|vender)|deber[ií]as (comprar|vender)|c
 const PREGUNTAS = ["Hola", "Como podes hablar ?", "Que podes responder ?", "¿Qué opinás del mercado de US?", "¿Ves algún patrón?",
   "¿qué opinás de XLK?", "riesgo de XLK", "XLK o XLF?", "¿qué está subiendo?", "¿cuál es tu tasa de acierto?",
   "¿El mercado está abierto?", "¿qué es un ETF?", "¿qué opinás de bitcoin?", "¿la fed va a bajar tasas?",
-  "¿cómo está el mercado?", "¿conviene invertir ahora?", "¿Quién es tu creador?", "gracias!", "precio de SPY",
+  "¿cómo está el mercado?", "¿conviene invertir ahora?", "¿Quién es tu creador?", "gracias!", "precio de XLV",
   "¿estamos en un mercado bajista?", "mostrame el ranking", "¿por qué cae el mercado?", "¿qué opinás de Argentina?"];
 const CON_DATO = new Set(["opinion", "patron", "riesgo", "comparar", "ranking", "acierto", "mercado_abierto", "resumen", "precio", "regimen", "porque", "libre"]);
 let viejas = 0, prohib = 0, consejo = 0, vacias = 0, sinNumero = [];
@@ -231,7 +231,7 @@ chequear("ninguna aconseja comprar o vender", consejo === 0, "el «recomiendo re
 chequear("las de datos citan números del sistema", sinNumero.length === 0, sinNumero.join(" | "));
 
 const rUS = D.redactar(cl("¿Qué opinás del mercado de US?"), evUS, { semilla: "x" }).texto;
-chequear("«¿qué opinás del mercado de US?» nombra los cuatro y cita su promedio", ["SPY", "QQQ", "IWM", "DIA"].every(t => rUS.includes(t)) && /%/.test(rUS));
+chequear("«¿qué opinás del mercado de US?» nombra los cuatro y cita su promedio", ["XLK", "XLF", "XLV", "IWM"].every(t => rUS.includes(t)) && /%/.test(rUS));
 const itP = cl("¿Ves algún patrón?");
 const rP = D.redactar(itP, E.evidencia(itP, P), { semilla: "x" }).texto;
 chequear("«¿ves algún patrón?» describe la rotación con números", /defensiv/i.test(rP) && /%/.test(rP));
@@ -254,7 +254,7 @@ chequear("con la misma semilla es reproducible", a1 === a2);
 
 // En frío no inventa números del mercado.
 let inventa = 0;
-for (const q of ["¿qué opinás de XLK?", "¿ves algún patrón?", "¿qué está subiendo?", "XLK o XLF?", "precio de SPY"]) {
+for (const q of ["¿qué opinás de XLK?", "¿ves algún patrón?", "¿qué está subiendo?", "XLK o XLF?", "precio de XLV"]) {
   const it = cl(q);
   const t = D.redactar(it, E.evidencia(it, frio), { semilla: q }).texto;
   if (/[-+]\d+,\d%/.test(t)) inventa++;
@@ -417,12 +417,12 @@ seccion("8 · Charla libre: lo que está fuera del sistema lo contesta el motor 
   // «Dame el detalle en ese orden» después del resumen de noticias amplía las noticias.
   const dn = cl("Dame el detalle en ese orden", { previo: { intencion: "noticias", tickers: [] } });
   chequear("«dame el detalle» tras las noticias amplía las noticias", dn.intencion === "noticias" && dn.detalle === 2, `→ ${dn.intencion}`);
-  const PS = { ...P, sent: { INDA: { label: "BULLISH", n: 5 }, DIA: { label: "BULLISH", n: 3 }, XLE: { label: "BULLISH", n: 2 },
+  const PS = { ...P, sent: { INDA: { label: "BULLISH", n: 5 }, KSA: { label: "BULLISH", n: 3 }, XLE: { label: "BULLISH", n: 2 },
     EWG: { label: "BULLISH", n: 1 }, XLK: { label: "BULLISH", n: 4 }, XLF: { label: "BULLISH", n: 2 }, EWZ: { label: "BULLISH", n: 1 },
     DIS: { label: "BEARISH", n: 2 } } };
   const itN = cl("¿cuáles son las últimas noticias?");
   const rN = D.redactar(itN, E.evidencia(itN, PS), { semilla: "x" }).texto;
-  chequear("el resumen de noticias nombra los 7 positivos, no 4", ["INDA", "DIA", "XLE", "EWG", "XLK", "XLF", "EWZ"].every(t => rN.includes(t)), rN.slice(0, 70));
+  chequear("el resumen de noticias nombra los 7 positivos, no 4", ["INDA", "KSA", "XLE", "EWG", "XLK", "XLF", "EWZ"].every(t => rN.includes(t)), rN.slice(0, 70));
   const rD = D.redactar(dn, E.evidencia(dn, PS), { semilla: "x" }).texto;
   chequear("el detalle trae cada uno con sus artículos", /INDA \(5 artículos\)/.test(rD) && /DIS \(2 artículos\)/.test(rD), rD.slice(0, 70));
 
@@ -636,7 +636,7 @@ seccion("12 · Las capturas del 13-nov: preguntas que el chat no contestaba");
     evR({ ...pr, bajista: { rank_ic: 0.21, rank_ic_ventanas: 40, rank_ic_min_detectable: 0.09, rank_ic_significativo: true } }), { semilla: "a" }).texto;
   chequear("cuando el régimen SÍ supera su margen, lo afirma", /le gano al promedio/.test(tR2));
   chequear("el endpoint calcula el IC por régimen con el régimen de la sesión ANTERIOR",
-    fs.readFileSync(path.join(RAIZ, "MIIA", "miia_chatbot.py"), "utf8").includes('previas = [d for d in sesiones if d < fut[0]]'));
+    fs.readFileSync(path.join(RAIZ, "MIIA", "miia_chatbot.py"), "utf8").includes('prev = [d for d in sesiones if d < f]'));   // ORDEN 7: rank IC por hora
 
   const rOp = D.redactar({ intencion: "identidad", subtipo: "opina", texto: "qué opinás de tu creador" }, { datos: {}, hechos: [] }, { semilla: "a" }).texto
             + D.redactar({ intencion: "identidad", subtipo: "opina", texto: "qué opinás de tu creador" }, { datos: {}, hechos: [] }, { semilla: "b" }).texto;

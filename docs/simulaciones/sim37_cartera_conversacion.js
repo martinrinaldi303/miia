@@ -180,14 +180,14 @@ console.log("\n8 · ¿Lo armo yo o lo armás vos? Y el plazo que define cuándo 
   chequear("«armame un portafolio» → MIIA pregunta el modo (IA o vos)", paso(s1, "armame un portafolio").accion === "preguntar_modo" && s1.paso === "esperando_modo");
   chequear("la pregunta ofrece las DOS opciones", /A\).*IA|automático/.test(A.preguntarModo({ semilla: "x" })) && /B\)/.test(A.preguntarModo({ semilla: "x" })));
   chequear("«lo armo yo» → pide los ETFs", paso(s1, "lo armo yo").accion === "preguntar_activos" && s1.paso === "esperando_activos");
-  const m = paso(s1, "SPY 50, QQQ 30 y EWZ 20");
-  chequear("«SPY 50, QQQ 30 y EWZ 20» → arma a mano con esos pesos", m.accion === "armar_manual"
-    && m.activos.map(a => `${a.symbol}${a.peso_pct}`).join() === "SPY50,QQQ30,EWZ20", JSON.stringify(m.activos));
+  const m = paso(s1, "XLK 50, XLV 30 y EWZ 20");
+  chequear("«XLK 50, XLV 30 y EWZ 20» → arma a mano con esos pesos", m.accion === "armar_manual"
+    && m.activos.map(a => `${a.symbol}${a.peso_pct}`).join() === "XLK50,XLV30,EWZ20", JSON.stringify(m.activos));
   const sinPeso = A.entenderActivos("XLK XLV GDX", U.TICKERS);
   chequear("sin porcentajes reparte parejo y suma 100", sinPeso.activos.reduce((x, a) => x + a.peso_pct, 0) === 100 && sinPeso.activos.length === 3);
-  const parcial = A.entenderActivos("SPY 60 QQQ EWZ", U.TICKERS);
+  const parcial = A.entenderActivos("XLK 60 XLV EWZ", U.TICKERS);
   chequear("con un peso y dos sin peso, el resto se reparte (60/20/20)", parcial.activos.map(a => a.peso_pct).join() === "60,20,20");
-  const fuera = A.entenderActivos("SPY 50 NVDA 50", U.TICKERS);
+  const fuera = A.entenderActivos("XLK 50 NVDA 50", U.TICKERS);
   chequear("un ticker que no mido queda afuera y se avisa", fuera.activos.length === 1 && fuera.fuera.includes("NVDA"));
   chequear("«quiero un portfolio con XLK y XLV» arma a mano aunque el router lo lea como opinión",
     paso({}, "Quiero un portfolio con XLK y XLV").accion === "armar_manual");
@@ -200,7 +200,7 @@ console.log("\n8 · ¿Lo armo yo o lo armás vos? Y el plazo que define cuándo 
     const r = paso({}, f);
     chequear(`«${f}» NO arma una cartera nueva`, r.accion !== "armar_manual", r.accion);
   }
-  chequear("«mi cartera es SPY 60 y QQQ 40» sí la guarda (pesos que suman 100)", paso({}, "mi cartera es SPY 60 y QQQ 40").accion === "armar_manual");
+  chequear("«mi cartera es XLK 60 y XLV 40» sí la guarda (pesos que suman 100)", paso({}, "mi cartera es XLK 60 y XLV 40").accion === "armar_manual");
   chequear("«quiero armar mi cartera con XLK y XLV» sí arma", paso({}, "quiero armar mi cartera con XLK y XLV").accion === "armar_manual");
   chequear("esperando el modo, «¿qué opinás de XLK?» es otra pregunta, no una cartera de XLK",
     paso({ paso: "esperando_modo" }, "¿qué opinás de XLK?").accion === "nada");

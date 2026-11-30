@@ -64,9 +64,13 @@ const SECTOR_ES = {
   "Factor Quality": "factor calidad", "Factor Value": "factor valor",
   "Factor Growth": "factor crecimiento", "Factor Min Volatility": "factor baja volatilidad",
   "Factor Large Growth": "grandes de crecimiento",
+  "Indonesia": "Indonesia", "Saudi Arabia": "Arabia Saudita", "Solar Energy": "energía solar",
+  "Chile": "Chile", "Medical Devices": "dispositivos médicos", "Rare Earth Metals": "tierras raras",
+  "Insurance": "aseguradoras", "Singapore": "Singapur", "Agribusiness": "agronegocios",
+  "Poland": "Polonia", "Uranium": "uranio", "Oil Services": "servicios petroleros",
 };
 const REGION_ES = { US: "EE.UU.", LATAM: "Latinoamérica", APAC: "Asia-Pacífico",
-                    EUROPE: "Europa", GLOBAL: "global" };
+                    EUROPE: "Europa", GLOBAL: "global", MIDEAST: "Medio Oriente" };
 export function sectorES(s) { return SECTOR_ES[s] || s || ""; }
 export function regionES(r) { return REGION_ES[r] || r || ""; }
 

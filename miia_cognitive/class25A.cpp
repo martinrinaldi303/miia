@@ -68,7 +68,35 @@ static const std::vector<std::string> CH_CRISIS = {
 // SHADOW_HOLD_SELL — medir antes de actuar. Se activa con CLASS25A_LSTM_MODO=1
 // sin recompilar, una vez que haya datos de si aporta o contradice.
 static const std::string CH_LSTM = "class44_output";
-static int g_lstm_modo = 0;   // 0 = sombra · 1 = activo en el ensemble
+static int g_lstm_modo = 2;   // 0 = sombra · 1 = siempre vota · 2 = vota si su val_acc > g_lstm_acc_min
+// ── ORDEN 7 (27-nov-2026, decidido por Martín) ───────────────────────────
+// · class44 vota POR INSTRUMENTO sólo si el modelo de ese ticker tiene una
+//   val_acc (la de su última validación, la que class44 loguea en «Modelo nuevo
+//   aceptado») mayor que g_lstm_acc_min. Sin val_acc (modelos entrenados antes
+//   de que class44 la publicara) NO vota: se espera a su próximo reentreno.
+//   ⚠️ Con 3 clases el azar es ~33 %: un 30 % deja pasar modelos que adivinan
+//   menos que una moneda de tres caras. El umbral se cambia sin recompilar con
+//   CLASS25A_LSTM_ACC_MIN. 29-nov-2026: Martín lo subió a 0,40 (7 puntos sobre
+//   el azar de 3 clases).
+// · class21 y class22 dejan de VOTAR (la captura del 27-nov midió que casi no
+//   ordenan: dispersión 0,0005 y 0,0000). Siguen llegando —completan la ventana
+//   de 4 módulos y su peso se sigue midiendo—, pero no entran al score ni al z.
+//   CLASS25A_VOTAN_21_22=1 vuelve a como era.
+static double g_lstm_acc_min  = 0.40;
+static int    g_filtros_votan = 0;
+// · Desempate class23/class24 (30-nov-2026, pedido de Martín): votan casi igual
+//   (Spearman +0,76 el 27-nov), así que el mismo voto se contaba dos veces. Si
+//   en un instrumento los dos dicen lo MISMO (z de igual signo: los dos que le
+//   gana al promedio, o los dos que pierde), entra al z SÓLO el del módulo con
+//   más peso (suma de los pesos de sus sub-redes en esta decisión), aunque le
+//   gane por 0,01; empate exacto → class23. Si se contradicen, votan los dos.
+//   El mínimo de módulos del z se cuenta ANTES de sacar al otro (si no, con
+//   sólo 23 y 24 votando se caería al promedio crudo). Sólo toca el z (lo que
+//   ordena el ranking), no el score crudo de respaldo.
+//   CLASS25A_DESEMPATE_23_24=0 vuelve a contar los dos.
+static int    g_desempate_23_24 = 1;
+static std::atomic<uint64_t> g_desemp_23{0}, g_desemp_24{0}, g_desemp_no{0};
+static std::atomic<uint64_t> g_lstm_votos{0}, g_lstm_bajo_acc{0}, g_lstm_sin_acc{0};
 
 // ── META-INTROSPECCIÓN (class27) — SOMBRA (3-sep-2026) ───────────────
 // class27 detecta patrones sobre el propio razonamiento del sistema. El más
@@ -93,7 +121,7 @@ static const std::string CH_FC40 = "class40_forecast";
 //
 // ⚠️ Apagado por defecto. Encenderlo cierra un lazo con ganancia: el pronóstico
 // y el riesgo pasan a influir decisiones que influyen la serie de precios de la
-// que salen. Leer «El par class40 + class41» en las notas internas antes.
+// que salen. Leer «El par class40 + class41» en CLAUDE.md antes.
 static int g_votante_crisis = 0;
 
 // CLASS25A_META_K=1 deja que class27 module CUÁNTAS señales se emiten.
@@ -156,6 +184,7 @@ struct SenalLstm {
     double score_dir = 0.5;   // direccional: 0 bajista · 0.5 neutro · 1 alcista
     double conf      = 0.0;   // prob de la clase ganadora (NO direccional)
     std::string senal;        // BUY / SELL / HOLD
+    double val_acc   = -1.0;  // val_acc del modelo del ticker (ORDEN 7); -1 = no publicada
     std::chrono::steady_clock::time_point ts{};
 };
 
@@ -954,6 +983,16 @@ static std::string claveEnsemble(const std::string& canal, const std::string& fu
 }
 
 // Modulo de una clave compuesta: "class24/impacto" → "class24".
+// Desempate class23/class24 (ver g_desempate_23_24). Devuelve el módulo que
+// queda AFUERA del z: "class24" si dicen lo mismo y class23 pesa igual o más,
+// "class23" si dicen lo mismo y class24 pesa más, "" si se contradicen (o si
+// alguno es exactamente 0: no dice nada, así que no hay coincidencia).
+static std::string desempate2324(double z23, double peso23, double z24, double peso24) {
+    const bool mismo = (z23 > 0 && z24 > 0) || (z23 < 0 && z24 < 0);
+    if (!mismo) return "";
+    return peso23 >= peso24 ? "class24" : "class23";
+}
+
 static std::string moduloDe(const std::string& clave) {
     const auto p = clave.find('/');
     return p == std::string::npos ? clave : clave.substr(0, p);
@@ -1274,7 +1313,17 @@ static void procesarVentana(std::unique_ptr<Redis>& pub, const std::string& tick
     // que herede todo lo que ya existe: peso adaptativo, atribución de crédito
     // en el feedback y presencia en el payload publicado. Insertarlo después
     // habría dejado su peso clavado en PESO_INICIAL para siempre.
-    if (lstm_fresco && g_lstm_modo == 1) {
+    bool lstm_vota = false;
+    if (lstm_fresco) {
+        if (g_lstm_modo == 1) lstm_vota = true;
+        else if (g_lstm_modo == 2) {
+            if (lstm_snap.val_acc < 0.0)                  g_lstm_sin_acc++;
+            else if (lstm_snap.val_acc > g_lstm_acc_min)  lstm_vota = true;
+            else                                          g_lstm_bajo_acc++;
+        }
+    }
+    if (lstm_vota) {
+        g_lstm_votos++;
         Señal s44;
         s44.red         = "class44";
         s44.ticker      = ticker;
@@ -1356,8 +1405,16 @@ static void procesarVentana(std::unique_ptr<Redis>& pub, const std::string& tick
 
     for (auto& [clave, señal] : redes_snap) {
         if (hay_score_real && !señal.tiene_score) continue;
-        const double p = pw.value(clave, PESO_INICIAL);
-        auto& a = por_modulo[moduloDe(clave)];
+        const std::string mod = moduloDe(clave);
+        // ORDEN 7: class21 y class22 no votan (ver g_filtros_votan).
+        if (!g_filtros_votan && (mod == "class21" || mod == "class22")) continue;
+        // Piso para el peso: class44 tiene 1e-323 en el archivo (un número
+        // desnormal), y score·p con eso pierde toda la precisión. Con una sola
+        // sub-red por módulo el peso se cancela igual; el piso no cambia nada
+        // donde hay varias, porque 1e-12 frente a 0,01-0,3 es cero.
+        double p = pw.value(clave, PESO_INICIAL);
+        if (!(p > 1e-12)) p = 1e-12;
+        auto& a = por_modulo[mod];
         a.score_w  += señal.score  * p;
         a.riesgo_w += señal.riesgo * p;
         a.peso_w   += p;
@@ -1375,10 +1432,26 @@ static void procesarVentana(std::unique_ptr<Redis>& pub, const std::string& tick
 
     double score_total = 0, peso_total = 0;
     double riesgo_total = 0;
-    double z_total = 0; int z_mods = 0;
+    double z_total = 0; int z_mods = 0, z_mods_presentes = 0;
+    // Desempate class23/class24 (ver g_desempate_23_24): si dicen lo mismo,
+    // queda sólo el de más peso.
+    std::string z_fuera;
+    if (g_desempate_23_24) {
+        auto i23 = por_modulo.find("class23"), i24 = por_modulo.find("class24");
+        if (i23 != por_modulo.end() && i24 != por_modulo.end()
+            && i23->second.peso_w > 0 && i24->second.peso_w > 0
+            && i23->second.zpeso_w > 0 && i24->second.zpeso_w > 0) {
+            z_fuera = desempate2324(i23->second.z_w / i23->second.zpeso_w, i23->second.peso_w,
+                                    i24->second.z_w / i24->second.zpeso_w, i24->second.peso_w);
+            (z_fuera == "class24" ? g_desemp_23 : z_fuera == "class23" ? g_desemp_24 : g_desemp_no)++;
+        }
+    }
     for (auto& [mod, a] : por_modulo) {
         if (a.peso_w <= 0) continue;
-        if (a.zpeso_w > 0) { z_total += a.z_w / a.zpeso_w; z_mods++; }
+        if (a.zpeso_w > 0) {
+            z_mods_presentes++;
+            if (mod != z_fuera) { z_total += a.z_w / a.zpeso_w; z_mods++; }
+        }
         // NIVEL EXTERNO: voto IGUAL por módulo (11-sep-2026, decidido por Martín).
         //
         // Antes era pw.value(mod): la clave PELADA del módulo ("class24"), que es la
@@ -1411,7 +1484,7 @@ static void procesarVentana(std::unique_ptr<Redis>& pub, const std::string& tick
     // comparable entre tickers.
     double z_ens = 0.0;
     bool   hay_z = false;
-    if (g_escala_z > 0.0 && z_mods >= DEC_Z_MIN_MODULOS) {
+    if (g_escala_z > 0.0 && z_mods_presentes >= DEC_Z_MIN_MODULOS && z_mods > 0) {
         z_ens = z_total / (double)z_mods;
         hay_z = true;
         score_ens = std::clamp(g_neutro + z_ens * g_escala_z, 0.0, 1.0);
@@ -1439,7 +1512,7 @@ static void procesarVentana(std::unique_ptr<Redis>& pub, const std::string& tick
     // Se calcula qué habría dado el ensemble CON el LSTM y se registra, sin
     // tocar la decisión. En unas semanas la comparación entre el delta y el
     // outcome real dice si conviene encenderlo — y con qué peso.
-    if (lstm_fresco && g_lstm_modo != 1) {
+    if (lstm_fresco && !lstm_vota) {
         const double p44   = pw.value("class44", PESO_INICIAL);
         const double con44 = (score_total + lstm_snap.score_dir * p44)
                            / (peso_total  + p44);
@@ -2072,14 +2145,28 @@ int main() {
     if (const char* e = std::getenv("CLASS25A_LSTM_MODO")) {
         try {
             int v = std::stoi(e);
-            if (v == 0 || v == 1) g_lstm_modo = v;
-            else spdlog::warn("[{}] CLASS25A_LSTM_MODO={} inválido (0|1) — se ignora", TAG, v);
+            if (v >= 0 && v <= 2) g_lstm_modo = v;
+            else spdlog::warn("[{}] CLASS25A_LSTM_MODO={} inválido (0|1|2) — se ignora", TAG, v);
         } catch (...) { /* valor inválido → default */ }
     }
+    if (const char* e = std::getenv("CLASS25A_LSTM_ACC_MIN")) {
+        try { const double v = std::stod(e); if (v >= 0.0 && v <= 1.0) g_lstm_acc_min = v; }
+        catch (...) {}
+    }
+    if (const char* e = std::getenv("CLASS25A_VOTAN_21_22")) g_filtros_votan = (std::string(e) == "1");
+    if (const char* e = std::getenv("CLASS25A_DESEMPATE_23_24")) g_desempate_23_24 = (std::string(e) != "0");
+    spdlog::info("[{}] ⚖️ class23/class24: {}", TAG,
+                 g_desempate_23_24 ? "si dicen lo mismo, cuenta sólo el de más peso (CLASS25A_DESEMPATE_23_24=0 revierte)"
+                                   : "votan los dos siempre (CLASS25A_DESEMPATE_23_24=0)");
     spdlog::info("[{}] 🔦 class44 (LSTM): modo {} — {}", TAG,
-                 g_lstm_modo == 1 ? "ACTIVO" : "SOMBRA",
+                 g_lstm_modo == 1 ? "ACTIVO" : g_lstm_modo == 2 ? "COMPUERTA" : "SOMBRA",
                  g_lstm_modo == 1 ? "participa del ensemble"
-                                  : "se mide su aporte sin aplicarlo");
+                 : g_lstm_modo == 2 ? fmt::format("vota en un instrumento si su val_acc > {:.0f} %",
+                                                  g_lstm_acc_min * 100)
+                                    : std::string("se mide su aporte sin aplicarlo"));
+    spdlog::info("[{}] 🗳️ class21 y class22: {}", TAG,
+                 g_filtros_votan ? "VOTAN (CLASS25A_VOTAN_21_22=1)"
+                                 : "NO votan (ORDEN 7): llegan y completan la ventana, sin entrar al score");
 
     // Meta-introspección de class27 — mismo patrón que el LSTM: entra en
     // sombra y se activa deliberadamente cuando haya datos de si aporta.
@@ -2119,7 +2206,7 @@ int main() {
     spdlog::info("[{}] 🗳️  class40+class41 como votantes: {} — {}", TAG,
                  g_votante_crisis == 1 ? "ACTIVO" : "apagado",
                  g_votante_crisis == 1
-                   ? "entran al ensamble POR INSTRUMENTO (lazo con ganancia: ver las notas internas)"
+                   ? "entran al ensamble POR INSTRUMENTO (lazo con ganancia: ver CLAUDE.md)"
                    : "sólo alimentan la capa de crisis, que el ranking no lee");
 
     // ── Horizonte de debug ───────────────────────────────────────────────
@@ -2309,6 +2396,9 @@ int main() {
                 n_em ? (double)em / (double)n_em * 100.0 : 0.0, g_emision_obj * 100,
                 g_dec_z.load(), g_dec_z.load() + g_dec_crudo.load(),
                 f_mer, f_clu, f_imp, f_por);
+            if (g_desempate_23_24)
+                spdlog::info("[{}] ⚖️ desempate 23/24: queda class23 {} · queda class24 {} · se contradicen (votan los dos) {}",
+                             TAG, g_desemp_23.load(), g_desemp_24.load(), g_desemp_no.load());
             // Ranking: la mezcla TIENE que salir simétrica (buy ≈ sell). Si no,
             // hay instrumentos entrando y saliendo de la sección a destiempo.
             if (g_ranking) {
@@ -2334,6 +2424,12 @@ int main() {
                              g_metak_recortes.load(),
                              g_votante_crisis == 1 ? "ACTIVO" : "off",
                              g_meta_k == 1 ? "ACTIVO" : "off");
+                // ORDEN 7: cuántas veces votó class44, cuántas quedó afuera por
+                // val_acc baja y cuántas por no tenerla todavía.
+                spdlog::info("[{}]   orden7: votan_21_22={} lstm_modo={} acc_min={:.2f} "
+                             "lstm_votos={} lstm_bajo_acc={} lstm_sin_acc={}",
+                             TAG, g_filtros_votan ? "si" : "no", g_lstm_modo, g_lstm_acc_min,
+                             g_lstm_votos.load(), g_lstm_bajo_acc.load(), g_lstm_sin_acc.load());
                 if (g_fb_con_red.load())
                     spdlog::warn("[{}]   ⚠️ {} feedbacks trajeron `red` — la capa 1 está "
                                  "retirada, así que ese crédito NO se está aplicando. "
@@ -2719,6 +2815,8 @@ int main() {
                         sl.score_dir = std::clamp(pb + 0.5 * ph, 0.0, 1.0);
                         sl.conf      = j.value("confianza", 0.0);
                         sl.senal     = j.value("senal", std::string(""));
+                        if (j.contains("val_acc") && j["val_acc"].is_number())
+                            sl.val_acc = j["val_acc"].get<double>();
                         sl.ts        = std::chrono::steady_clock::now();
                         std::lock_guard<std::mutex> lk(g_ventana.mtx);
                         g_ventana.lstm44[tk] = sl;

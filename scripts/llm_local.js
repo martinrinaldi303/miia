@@ -52,7 +52,7 @@ try {
 // — es la misma trampa del HSTS en [::1] del 26-sep.
 const URL_BASE = process.env.OLLAMA_URL || "http://127.0.0.1:11434";
 
-/** El modelo. gemma3:1b desde el 26-nov-2026 (antes gemma2:2b). */
+/** El modelo. gemma3:1b desde el 26-nov-2026 (antes gemma2:2b): ver «El chat pasa a gemma3:1b» en CLAUDE.md. */
 export const MODELO = process.env.MIIA_LLM_MODELO || "gemma3:1b";
 
 /** Timeout duro por pedido. Generoso: la primera llamada incluye cargar el

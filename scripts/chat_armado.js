@@ -8,7 +8,7 @@
  *
  *   1. Al pedir un portafolio, MIIA pregunta: ¿lo armo yo (con los datos del
  *      sistema) o lo armás vos? Lo automático es el flujo de siempre
- *      (chat_perfil.js); lo manual entiende «SPY 50, QQQ 30, EWZ 20».
+ *      (chat_perfil.js); lo manual entiende «XLK 50, XLV 30, EWZ 20».
  *   2. Una vez armado, pregunta el PLAZO (corto / medio / largo) y acepta un
  *      umbral propio («avisame si más del 30 % está en venta»). Con eso se
  *      ajustan los umbrales de veredictoPortfolio (chat_portfolio.js): con
@@ -39,7 +39,7 @@ export function entenderModo(texto) {
 
 // ── 2 · Los activos que elige el usuario ─────────────────────────────────
 /**
- * «SPY 50, QQQ 30 y EWZ 20» → [{symbol, peso_pct}] que suma 100. Sin pesos, se
+ * «XLK 50, XLV 30 y EWZ 20» → [{symbol, peso_pct}] que suma 100. Sin pesos, se
  * reparte parejo. Sólo instrumentos del universo (los únicos que MIIA mide).
  * @returns {{activos: Array, fuera: string[]}}
  */
@@ -168,7 +168,7 @@ function pick(arr, semilla) { let h = 0; for (const c of String(semilla || "")) 
 export function preguntarModo({ semilla = "", nombre = null } = {}) {
   const hola = nombre ? `${nombre}, ` : "";
   return pick([
-    `Dale, ${hola}¿cómo preferís armarlo? A) Lo armo yo, con IA y los datos del sistema según tu perfil. B) Lo armás vos: decime qué ETFs y qué porcentaje (por ejemplo «SPY 50, QQQ 30, EWZ 20») y yo lo analizo.`,
+    `Dale, ${hola}¿cómo preferís armarlo? A) Lo armo yo, con IA y los datos del sistema según tu perfil. B) Lo armás vos: decime qué ETFs y qué porcentaje (por ejemplo «XLK 50, XLV 30, EWZ 20») y yo lo analizo.`,
     `Lo podemos armar de dos formas, ${hola}elegí: A) automático, lo arma MIIA con el ranking y tu perfil de riesgo, o B) a tu manera, me pasás los ETFs y los pesos («XLK 40, XLV 30, EWZ 30») y te digo cómo encaja con el mercado.`,
   ], semilla);
 }
@@ -176,7 +176,7 @@ export function preguntarModo({ semilla = "", nombre = null } = {}) {
 export function preguntarActivos({ semilla = "", fuera = [] } = {}) {
   const nota = fuera.length ? ` (${fuera.slice(0, 3).join(", ")} no ${fuera.length > 1 ? "están" : "está"} entre los 50 ETFs que mido)` : "";
   return pick([
-    `Perfecto, armalo vos${nota}. Pasame los ETFs con su porcentaje, por ejemplo «SPY 50, QQQ 30, EWZ 20». Si no ponés porcentajes, los reparto parejo.`,
+    `Perfecto, armalo vos${nota}. Pasame los ETFs con su porcentaje, por ejemplo «XLK 50, XLV 30, EWZ 20». Si no ponés porcentajes, los reparto parejo.`,
     `Dale${nota}. Decime qué ETFs querés y cuánto de cada uno, tipo «XLK 40 XLV 30 GDX 30». Sin porcentajes, va todo en partes iguales.`,
   ], semilla);
 }
