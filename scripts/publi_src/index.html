@@ -498,7 +498,7 @@ tailwind.config = {
 <!-- ── AD BANNER (solo usuarios free, fixed bajo el nav) ────── -->
 <div id="ad-banner" class="hidden" style="position:fixed;top:56px;left:0;right:0;z-index:49;display:none;align-items:center;justify-content:center;gap:10px;padding:6px 16px;background:linear-gradient(90deg,rgba(59,130,246,.09),rgba(139,92,246,.09),rgba(59,130,246,.09));border-bottom:1px solid rgba(59,130,246,.18)">
   <span class="ad-label">Publicidad</span>
-  <span class="ad-content" id="ad-text"><strong>MIIA detectó oportunidad en Tech</strong> — Analizá XLK, QQQ y más con señales en tiempo real.</span>
+  <span class="ad-content" id="ad-text"><strong>MIIA detectó oportunidad en Tech</strong> — Analizá XLK, EWZ y más con señales en tiempo real.</span>
   <button class="ad-cta" onclick="showSubscribeModal()">Suscribirte — $20/mes</button>
   <span class="ad-close" onclick="dismissAd()" title="Cerrar">✕</span>
 </div>
@@ -1301,7 +1301,7 @@ tailwind.config = {
             <div class="flex-1 min-w-0">
               <div class="text-[13px] font-semibold text-[#E2E8F0]">Hola, soy MIIA</div>
               <p class="text-[11px] text-[#94A3B8] mt-1 leading-relaxed">
-                Leo 50 ETFs y estimo cuál se comportará mejor que el promedio.
+                Leo 48 ETFs y estimo cuál se comportará mejor que el promedio.
                 Soy <strong class="text-[#CBD5E1]">apoyo al análisis</strong>, no una recomendación
                 — la decisión es siempre tuya.
               </p>
@@ -1322,7 +1322,7 @@ tailwind.config = {
                        transition-colors cursor-pointer text-left">
                 <span class="min-w-0">
                   <span class="block text-[11px] font-semibold text-[#3B82F6]">Ver el Dashboard</span>
-                  <span class="block text-[9px] text-[#64748B] mt-0.5">Señales de los 50 instrumentos, régimen y precisión medida</span>
+                  <span class="block text-[9px] text-[#64748B] mt-0.5">Señales de los 48 instrumentos, régimen y precisión medida</span>
                 </span>
                 <span class="material-symbols-outlined text-[#3B82F6] text-[17px] flex-shrink-0">arrow_forward</span>
               </button>
@@ -1364,7 +1364,7 @@ tailwind.config = {
         <h2 class="text-[16px] font-semibold text-[#E2E8F0] flex items-center gap-2">
           <span class="material-symbols-outlined text-[#3B82F6]">analytics</span>Backtesting Profesional
         </h2>
-        <p class="text-[12px] text-[#94A3B8] mt-0.5">Equity curve · Sharpe · Sortino · CAGR · Alpha · Beta · Drawdown · vs Benchmark SPY</p>
+        <p class="text-[12px] text-[#94A3B8] mt-0.5">Equity curve · Sharpe · Sortino · CAGR · Alpha · Beta · Drawdown · vs referencia S&amp;P 500</p>
       </div>
     </div>
     <!-- Aviso (18-nov-2026): las seis tarjetas y la curva salen del retorno CRUDO del
@@ -1421,7 +1421,7 @@ tailwind.config = {
           </h3>
           <div class="flex items-center gap-3 text-[10px] text-[#475569]">
             <span class="flex items-center gap-1"><span class="inline-block w-4 h-0.5 bg-[#3B82F6]"></span>MIIA</span>
-            <span class="flex items-center gap-1"><span class="inline-block w-4 h-0.5 border-t border-dashed border-[#94A3B8]"></span>SPY ~10%/año</span>
+            <span class="flex items-center gap-1"><span class="inline-block w-4 h-0.5 border-t border-dashed border-[#94A3B8]"></span>S&amp;P 500 ~10%/año</span>
           </div>
         </div>
         <div id="bt-equity-chart" class="h-44 w-full">
@@ -3302,7 +3302,7 @@ function _mostrarNoticiasChatJustif(ticker, senal) {
 // REGLA: todo lo que dice la tarjeta sale de los datos que devuelve /api/serie.
 // Ni el texto ni el dibujo se generan con el modelo de lenguaje. Un LSTM puede
 // alucinar un número; una resta entre dos precios no.
-const CHART_TICKERS = ["XLK","XLF","XLE","XLV","XLY","XLI","XLB","XLRE","XLU","XLC","ARGT","EWZ","ILF"];
+const CHART_TICKERS = ["XLK","XLF","XLE","XLV","XLY","XLI","XLB","XLRE","XLU","XLC","ARGT","EWZ","ECH"];
 
 // La lista de detección que ya existía más abajo tenía 11 de los 13: le
 // faltaban XLRE e ILF, así que un mensaje sobre esos dos nunca habría mostrado
@@ -3312,7 +3312,7 @@ const CHART_NOMBRE = {
   XLV:"Salud (EE.UU.)",       XLY:"Consumo discrecional",       XLI:"Industriales",
   XLB:"Materiales",           XLRE:"Inmobiliario",              XLU:"Servicios públicos",
   XLC:"Comunicaciones",       ARGT:"Renta variable argentina",  EWZ:"Renta variable brasileña",
-  ILF:"Latinoamérica",
+  ECH:"Renta variable chilena",
 };
 
 // Frase para el panel educativo. Va aparte del nombre corto porque
@@ -3332,7 +3332,7 @@ const CHART_QUE_ES = {
   XLC:"empresas de comunicaciones de Estados Unidos",
   ARGT:"empresas argentinas que cotizan en bolsa",
   EWZ:"empresas brasileñas que cotizan en bolsa",
-  ILF:"empresas grandes de toda América Latina",
+  ECH:"empresas chilenas que cotizan en bolsa",
 };
 
 const _graficoReciente = new Map();   // ticker → ts, evita repetir el mismo gráfico
@@ -3542,7 +3542,7 @@ const SECTOR_ES = {
   XLV:  "Salud",           XLY:  "Consumo disc.", XLI: "Industrial",
   XLB:  "Materiales",      XLRE: "Inmobiliario", XLU:  "Servicios púb.",
   XLC:  "Comunicaciones",  ARGT: "Argentina",    EWZ:  "Brasil",
-  ILF:  "Latinoamérica",
+  ECH:  "Chile",
 };
 
 // ── Confianza en palabras, no en porcentaje ──────────────────────────────
@@ -4237,7 +4237,7 @@ async function fetchBacktestingPro() {
         ? "Ventaja real (vs. el promedio de los 50)"
         : "Ventaja real (vs. seguir la tendencia)";
       _lblEl.title = d.label_modo === "relativo"
-        ? `Etiqueta RELATIVA: se juzga si el instrumento le ganó al promedio de los 50.\n` +
+        ? `Etiqueta RELATIVA: se juzga si el instrumento le ganó al promedio de los 48.\n` +
           `Baseline ~50% por construcción. Filas medidas: ${d.n_label_relativo ?? 0}.`
         : `Etiqueta ABSOLUTA: se juzga si el mercado subió. Baseline ~78% en mercado alcista.\n` +
           `Filas relativas acumuladas: ${d.n_label_relativo ?? 0} (hacen falta 30 para cambiar).`;
@@ -4464,7 +4464,7 @@ async function fetchBacktestingPro() {
         // Actualizar leyenda si es proxy o anualizado
         if (d.equity_proxy || d.equity_annualized) {
           const leg = eqEl.previousElementSibling?.querySelector(".flex.items-center.gap-3");
-          if (leg) leg.innerHTML = `<span class="flex items-center gap-1"><span class="inline-block w-4 h-0.5 bg-[${d.equity_proxy?"#F59E0B":"#3B82F6"}]"></span>${equityLabel}</span><span class="flex items-center gap-1"><span class="inline-block w-4 h-0.5 border-t border-dashed border-[#94A3B8]"></span>SPY ~10%/año</span>`;
+          if (leg) leg.innerHTML = `<span class="flex items-center gap-1"><span class="inline-block w-4 h-0.5 bg-[${d.equity_proxy?"#F59E0B":"#3B82F6"}]"></span>${equityLabel}</span><span class="flex items-center gap-1"><span class="inline-block w-4 h-0.5 border-t border-dashed border-[#94A3B8]"></span>S&amp;P 500 ~10%/año</span>`;
         }
       } else {
         const n = d.total_decisiones || 0;
@@ -4675,7 +4675,7 @@ const _ETF_SECTOR_MAP = {
   XLC:["communicat","media","telecom"],
   ARGT:["argentina","argt","merval","ypf"],
   EWZ:["brazil","brasil","ewz","petrobras"],
-  ILF:["latin","latam","ilf"],
+  ECH:["chile","chilean","ech","codelco"],
 };
 
 function _sentForTicker(ticker) {
@@ -5722,7 +5722,7 @@ let   _adDismissed   = false;
 
 // Ads rotativas basadas en las últimas señales de MIIA
 const _ADS = [
-  { txt: "<strong>MIIA detectó momentum en Tech</strong> — Señales LSTM en tiempo real sobre XLK, QQQ y más.", cta: "Ver señales Pro" },
+  { txt: "<strong>MIIA detectó momentum en Tech</strong> — Señales LSTM en tiempo real sobre XLK, EWZ y más.", cta: "Ver señales Pro" },
   { txt: "<strong>Portfolio sugerido por IA</strong> — MIIA propone una distribución según el análisis del mercado actual.", cta: "Acceder al portfolio" },
   { txt: "<strong>Alertas de riesgo de mercado</strong> — MIIA analiza señales que pueden anticipar movimientos de caída.", cta: "Activar alertas" },
   { txt: "<strong>Backtesting con datos reales</strong> — Validá estrategias con historial del mercado desde 2020.", cta: "Probar backtesting" },
