@@ -174,7 +174,7 @@ export function preguntarModo({ semilla = "", nombre = null } = {}) {
 }
 
 export function preguntarActivos({ semilla = "", fuera = [] } = {}) {
-  const nota = fuera.length ? ` (${fuera.slice(0, 3).join(", ")} no ${fuera.length > 1 ? "están" : "está"} entre los 50 ETFs que mido)` : "";
+  const nota = fuera.length ? ` (${fuera.slice(0, 3).join(", ")} no ${fuera.length > 1 ? "están" : "está"} entre los 48 ETFs que mido)` : "";
   return pick([
     `Perfecto, armalo vos${nota}. Pasame los ETFs con su porcentaje, por ejemplo «XLK 50, XLV 30, EWZ 20». Si no ponés porcentajes, los reparto parejo.`,
     `Dale${nota}. Decime qué ETFs querés y cuánto de cada uno, tipo «XLK 40 XLV 30 GDX 30». Sin porcentajes, va todo en partes iguales.`,

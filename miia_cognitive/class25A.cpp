@@ -88,8 +88,12 @@ static int    g_filtros_votan = 0;
 //   (Spearman +0,76 el 27-nov), así que el mismo voto se contaba dos veces. Si
 //   en un instrumento los dos dicen lo MISMO (z de igual signo: los dos que le
 //   gana al promedio, o los dos que pierde), entra al z SÓLO el del módulo con
-//   más peso (suma de los pesos de sus sub-redes en esta decisión), aunque le
-//   gane por 0,01; empate exacto → class23. Si se contradicen, votan los dos.
+//   más peso, aunque le gane por 0,01; empate exacto → class23. Si se
+//   contradicen, votan los dos. El peso es el PROMEDIO del peso de sus sub-redes
+//   presentes en esta decisión (30-nov, segunda versión): con la SUMA ganaba
+//   siempre class23 (153 a 0 la primera hora) porque tiene más sub-redes, no
+//   porque acierte más. El peso de cada sub-red lo aprende class43 con el
+//   crédito de lo que acertó: el promedio elige por mérito, no por cantidad.
 //   El mínimo de módulos del z se cuenta ANTES de sacar al otro (si no, con
 //   sólo 23 y 24 votando se caería al promedio crudo). Sólo toca el z (lo que
 //   ordena el ranking), no el score crudo de respaldo.
@@ -1394,7 +1398,8 @@ static void procesarVentana(std::unique_ptr<Redis>& pub, const std::string& tick
     for (const auto& kv : redes_snap)
         if (kv.second.tiene_score) { hay_score_real = true; break; }
 
-    struct AcumMod { double score_w = 0, riesgo_w = 0, peso_w = 0;
+    struct AcumMod { int n_redes = 0;   // sub-redes que entraron (para el peso promedio del desempate)
+                     double score_w = 0, riesgo_w = 0, peso_w = 0;
                      double z_w = 0, zpeso_w = 0; };
     std::map<std::string, AcumMod> por_modulo;
 
@@ -1418,6 +1423,7 @@ static void procesarVentana(std::unique_ptr<Redis>& pub, const std::string& tick
         a.score_w  += señal.score  * p;
         a.riesgo_w += señal.riesgo * p;
         a.peso_w   += p;
+        a.n_redes++;
         // z contra su propia base. Una red sin base suficiente (arranque en
         // frío) no entra al z; si no entra ninguna, se decide con el crudo.
         auto b = bases_dec.find(clave);
@@ -1441,8 +1447,11 @@ static void procesarVentana(std::unique_ptr<Redis>& pub, const std::string& tick
         if (i23 != por_modulo.end() && i24 != por_modulo.end()
             && i23->second.peso_w > 0 && i24->second.peso_w > 0
             && i23->second.zpeso_w > 0 && i24->second.zpeso_w > 0) {
-            z_fuera = desempate2324(i23->second.z_w / i23->second.zpeso_w, i23->second.peso_w,
-                                    i24->second.z_w / i24->second.zpeso_w, i24->second.peso_w);
+            // Peso PROMEDIO por sub-red (no la suma): ver g_desempate_23_24.
+            const double medio23 = i23->second.peso_w / std::max(1, i23->second.n_redes);
+            const double medio24 = i24->second.peso_w / std::max(1, i24->second.n_redes);
+            z_fuera = desempate2324(i23->second.z_w / i23->second.zpeso_w, medio23,
+                                    i24->second.z_w / i24->second.zpeso_w, medio24);
             (z_fuera == "class24" ? g_desemp_23 : z_fuera == "class23" ? g_desemp_24 : g_desemp_no)++;
         }
     }

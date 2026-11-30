@@ -158,7 +158,7 @@ function apertura(v, R) {
 
 function sinDatosTicker(v, ev, R) {
   const quien = v.nombre ? `${v.tk} (${v.nombre})` : v.tk;
-  if (!v.enUniverso) return `${v.tk} no está entre los 50 instrumentos que mido, así que no tengo análisis propio para darte.`;
+  if (!v.enUniverso) return `${v.tk} no está entre los 48 instrumentos que mido, así que no tengo análisis propio para darte.`;
   return R.pick([
     `De ${quien} todavía no me llegó una lectura en este ciclo: el ranking y las cotizaciones se completan en cuanto entra el próximo dato del mercado (cada ~90 s). Si me preguntás en un rato, te lo doy con número.`,
     `Todavía no tengo datos frescos de ${quien}: el sistema los va completando con cada ciclo de cotizaciones. Probá de nuevo en un par de minutos.`,
@@ -506,7 +506,7 @@ C.patron = (it, ev, R, op) => {
   }
   const n = op.detalle > 1 ? 4 : 3;
   const frases = pts.slice(0, n).map(pt => frasePatron(pt, R)).filter(Boolean);
-  const inicio = R.pick(["Sí, veo un par de cosas.", "Algunas cosas que me llaman la atención:", "Mirando los 50 instrumentos, esto es lo que sobresale:"]);
+  const inicio = R.pick(["Sí, veo un par de cosas.", "Algunas cosas que me llaman la atención:", "Mirando los 48 instrumentos, esto es lo que sobresale:"]);
   const conectores = ["Primero,", "Además,", "Y por último,"];
   const cuerpo = frases.map((f, i) => frases.length === 1 ? `${cap(f)}.` : `${i === 0 ? conectores[0] : i === frases.length - 1 ? conectores[2] : conectores[1]} ${f}.`);
   const cierre = R.pick(["Son patrones del día, no una predicción.", "Es lo que muestran los números de la rueda; no implica que siga.", ""]);
@@ -659,8 +659,8 @@ C.capacidades = (it, ev, R, op) => {
   if (r?.arriba?.length) ej.push(`ahora mismo ${r.arriba[0].tk} es el mejor ubicado del ranking${r.abajo?.length ? ` y ${r.abajo[0].tk} el peor` : ""}`);
   if (h) ej.push(`${enRueda(ev) ? "hoy" : "en la última rueda"} lo que más se movió fue ${h.mejores[0].tk} (${pct(h.mejores[0].cambio)})`);
   const base = R.pick([
-    "Puedo contarte, con números del sistema, cómo viene cada uno de los 50 ETFs que sigo, en qué puesto los pone el ranking y por qué, qué riesgo tienen, qué dicen las noticias, qué patrones aparecen en el día, si el mercado está abierto y qué tan bien vengo acertando. También te armo un portfolio según tu perfil.",
-    "Te puedo dar mi lectura de cualquiera de los 50 ETFs que mido (también por país o sector: «Brasil», «tecnología», «bancos»), compararlos, mostrarte el ranking, el riesgo de cada uno, las noticias, los patrones del día y mi tasa de acierto real. Y si querés, te armo una cartera según tu perfil.",
+    "Puedo contarte, con números del sistema, cómo viene cada uno de los 48 ETFs que sigo, en qué puesto los pone el ranking y por qué, qué riesgo tienen, qué dicen las noticias, qué patrones aparecen en el día, si el mercado está abierto y qué tan bien vengo acertando. También te armo un portfolio según tu perfil.",
+    "Te puedo dar mi lectura de cualquiera de los 48 ETFs que mido (también por país o sector: «Brasil», «tecnología», «bancos»), compararlos, mostrarte el ranking, el riesgo de cada uno, las noticias, los patrones del día y mi tasa de acierto real. Y si querés, te armo una cartera según tu perfil.",
   ]);
   const ejemplo = ej.length ? ` Por ejemplo, ${lista(ej)}.` : "";
   const prueba = R.pick([" Probá con «¿qué opinás de Brasil?» o «¿ves algún patrón hoy?».", " Probá preguntándome «XLK o XLC?» o «¿qué está más fuerte hoy?».", ""]);
@@ -668,15 +668,15 @@ C.capacidades = (it, ev, R, op) => {
 };
 
 const DEF = {
-  etf: v => `Un ETF es un fondo que cotiza en bolsa como si fuera una acción y replica una canasta: un índice, un sector o un país. Por ejemplo, XLK replica a las tecnológicas de EE.UU. y ARGT al Merval.${v ? ` Hoy XLK va ${pct(v.hoy.cambio)}.` : ""} Los 50 instrumentos que sigo son todos ETFs.`,
+  etf: v => `Un ETF es un fondo que cotiza en bolsa como si fuera una acción y replica una canasta: un índice, un sector o un país. Por ejemplo, XLK replica a las tecnológicas de EE.UU. y ARGT al Merval.${v ? ` Hoy XLK va ${pct(v.hoy.cambio)}.` : ""} Los 48 instrumentos que sigo son todos ETFs.`,
   volatilidad: v => `La volatilidad mide cuánto se mueve un precio, para arriba y para abajo. Yo la calculo anualizada con los últimos 60 días: un ETF con 15% es tranquilo y uno con 35% se sacude mucho.${v?.riesgo ? ` ${v.tk}, por ejemplo, tiene ${num(v.riesgo.vol, 0)}%.` : ""}`,
   drawdown: v => `La caída máxima (drawdown) es lo peor que cayó un precio desde un pico hasta un piso en un período. Yo la mido en los últimos 60 días: dice cuánto te habría dolido entrar en el peor momento.${v?.riesgo ? ` La de ${v.tk} es ${num(v.riesgo.dd, 0)}%.` : ""}`,
   riesgo_global: (v, ev) => `Lo que mido como tensión del mercado compara cuánto se mueve la canasta de los ${ev.datos.hoy?.n || 50} en las últimas 20 ruedas con cuánto se movió en las sesiones que tengo guardadas: en el tercio de arriba es alta, en el de abajo, baja.${ev.datos.riesgo != null ? ` Ahora ${tensionTxt(ev.datos)}.` : ""} No es el riesgo de un instrumento puntual: ese lo mido con su volatilidad.`,
   stop_loss: () => "Un stop-loss es una orden que vende automáticamente si el precio cae hasta un nivel que vos fijás, para limitar la pérdida. Yo no fijo stop-loss por vos: es una decisión de cada inversor según cuánto está dispuesto a perder.",
   horizonte: () => "El horizonte es el plazo en el que se evalúa una señal. Las mías se miden a 24 o 48 horas: pasado ese tiempo, el sistema compara lo que dijo con lo que hizo el precio y aprende del resultado.",
   confianza: () => "La confianza de una señal dice qué tan lejos está el instrumento del medio del ranking: el primero y el último tienen confianza alta, los de mitad de tabla, baja. No es una probabilidad de acierto.",
-  ranking: (v, ev) => `El ranking ordena a los 50 instrumentos de mejor a peor según lo que el sistema espera que rindan contra el promedio en las próximas 24-48 horas. Los mejores salen BUY, los peores SELL y el resto HOLD.${ev.datos.rank?.arriba?.length ? ` Ahora arriba de todo está ${ev.datos.rank.arriba[0].tk}.` : ""}`,
-  rank_ic: () => "El rank IC mide si el orden que da mi ranking se parece al orden real: en cada rueda compara cómo ordené los 50 instrumentos con cómo rindieron después contra el promedio. Va de −1 a +1; 0 es azar. Se lee siempre junto a su mínimo detectable: por debajo de esa banda, no se distingue del ruido.",
+  ranking: (v, ev) => `El ranking ordena a los 48 instrumentos de mejor a peor según lo que el sistema espera que rindan contra el promedio en las próximas 24-48 horas. Los mejores salen BUY, los peores SELL y el resto HOLD.${ev.datos.rank?.arriba?.length ? ` Ahora arriba de todo está ${ev.datos.rank.arriba[0].tk}.` : ""}`,
+  rank_ic: () => "El rank IC mide si el orden que da mi ranking se parece al orden real: en cada rueda compara cómo ordené los 48 instrumentos con cómo rindieron después contra el promedio. Va de −1 a +1; 0 es azar. Se lee siempre junto a su mínimo detectable: por debajo de esa banda, no se distingue del ruido.",
   edge: () => "El edge (ventaja) es cuánto acierta el sistema por encima de la estrategia ingenua de decir siempre la dirección que más se repitió. Si no supera su banda de ruido, no hay ventaja demostrada: por eso el panel Backtesting lo muestra siempre al lado de esa banda.",
   rsi: () => "El RSI (índice de fuerza relativa) va de 0 a 100 y compara las subas con las bajas recientes: arriba de 70 suele leerse como «sobrecomprado» y debajo de 30 como «sobrevendido». Es uno de los indicadores que usa mi modelo predictivo.",
   macd: () => "El MACD compara dos promedios móviles del precio (uno rápido y uno lento) para detectar cambios de tendencia. Es otro de los indicadores técnicos que alimentan a mi modelo predictivo.",
@@ -684,7 +684,7 @@ const DEF = {
   beta: () => "La beta mide cuánto se mueve algo cuando se mueve el mercado: beta 1 es igual que el mercado, 2 es el doble. Mi ranking está armado para que la beta se cancele: compara instrumentos entre sí, no apuesta a la dirección del mercado.",
   alfa: () => "El alfa es el rendimiento por encima de lo que explica el mercado. Es justo lo difícil: mi acierto todavía no muestra un alfa demostrable, y te lo digo así.",
   diversificacion: () => "Diversificar es repartir el dinero entre activos que no se mueven igual, para que una caída en uno no te arrastre entero. Por eso las carteras que armo combinan sectores y regiones distintos.",
-  benchmark: () => "El benchmark es la vara contra la que se compara un resultado. En MIIA la vara es el promedio de los 50 instrumentos: una señal acierta si el instrumento le gana (o pierde) contra ese promedio, no si sube o baja en general.",
+  benchmark: () => "El benchmark es la vara contra la que se compara un resultado. En MIIA la vara es el promedio de los 48 instrumentos: una señal acierta si el instrumento le gana (o pierde) contra ese promedio, no si sube o baja en general.",
   amplitud: (v, ev) => `La amplitud cuenta cuántos instrumentos suben y cuántos bajan.${ev.datos.hoy ? ` Ahora suben ${ev.datos.hoy.positivos} de ${ev.datos.hoy.n}.` : ""} Un índice puede subir con pocos empujando: la amplitud dice si el movimiento es parejo.`,
   rotacion: () => "Una rotación es cuando el dinero sale de un grupo y entra en otro: por ejemplo, de tecnología a servicios públicos cuando el mercado se pone defensivo. La detecto comparando los promedios de cada grupo en el día.",
   defensivos: () => "Los defensivos (servicios públicos, consumo básico, salud) venden cosas que se compran igual en cualquier ciclo, así que suelen aguantar mejor las caídas. Los cíclicos (consumo discrecional, industria, finanzas, tecnología) dependen más de cómo va la economía.",
@@ -709,8 +709,8 @@ C.fuera_universo = (it, ev, R, op) => {
   const f = (ev.datos.fuera || [])[0];
   const nombre = f?.nombre || "Eso";
   const p = [R.pick([
-    `${cap(nombre)} no ${/^los |^las /.test(nombre) ? "están" : "está"} entre los 50 instrumentos que mido —son todos ETFs de acciones—, así que no tengo señal ni análisis propio para darte.`,
-    `De ${nombre} no tengo análisis: el sistema mide 50 ETFs de acciones y ${nombre} no ${/^los |^las /.test(nombre) ? "entran" : "entra"} en ese universo.`,
+    `${cap(nombre)} no ${/^los |^las /.test(nombre) ? "están" : "está"} entre los 48 instrumentos que mido —son todos ETFs de acciones—, así que no tengo señal ni análisis propio para darte.`,
+    `De ${nombre} no tengo análisis: el sistema mide 48 ETFs de acciones y ${nombre} no ${/^los |^las /.test(nombre) ? "entran" : "entra"} en ese universo.`,
   ])];
   const px = (ev.datos.proxies || [])[0];
   if (px) p.push(`Lo más cercano que sí sigo es ${px.tk} (${px.nombre})${px.hoy ? `, que ${diaTxt(ev)} va ${pct(px.hoy.cambio)}` : ""}${px.rank ? ` y está ${ord(px.rank.puesto)} de ${px.rank.n} en el ranking` : ""}. No es lo mismo, pero se mueve con eso.`);
@@ -722,8 +722,8 @@ C.activo_externo = (it, ev, R, op) => {
   const tk = String(a.ticker || "ese activo").toUpperCase();
   const nom = a.nombre && a.nombre !== a.ticker ? ` (${a.nombre})` : "";
   const p = [R.pick([
-    `${tk}${nom} no está entre los 50 instrumentos que mido todos los días, así que no tengo señal propia ni lugar en el ranking.`,
-    `A ${tk}${nom} no lo sigo de forma permanente: no entra en los 50 ETFs del ranking.`,
+    `${tk}${nom} no está entre los 48 instrumentos que mido todos los días, así que no tengo señal propia ni lugar en el ranking.`,
+    `A ${tk}${nom} no lo sigo de forma permanente: no entra en los 48 ETFs del ranking.`,
   ])];
   if (a.precio != null) p.push(`Lo que sí tengo es su cotización: US$ ${num(a.precio, 2)}${a.change_pct != null ? ` (${pct(Number(a.change_pct))} en el día)` : ""}.`);
   p.push(R.pick([

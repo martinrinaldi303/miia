@@ -2319,7 +2319,7 @@ async function _consultarDB(intencion) {
                estado, nombre,
                DATE_FORMAT(ts_inicio,'%d/%m/%Y') AS fecha
         FROM backtesting_runs
-        WHERE estado IN ('completado','activo')
+        WHERE estado IN ('completado','en_progreso')
         ORDER BY ts_inicio DESC LIMIT 10
       `)
       .then(rows => { datos.backtesting = rows; })
@@ -2916,7 +2916,7 @@ async function _fallbackConContexto(texto, ctx) {
       : "";
     const riesgoARGT = historialSectores["Argentina"]?.slice(-1)?.[0];
     const riesgoStr  = riesgoARGT != null ? ` El sector Argentina muestra un cambio de ${(riesgoARGT * 100).toFixed(1)}%.` : "";
-    return `Con eso no tengo un dato preciso para darte sin inventarlo, así que prefiero no hacerlo.${decStr2}${riesgoStr} Lo que sí tengo en tiempo real: el riesgo global del mercado es ${riesgo}% (${riesgoLbl}), la señal de cualquiera de los 50 instrumentos que sigo, el sentimiento de noticias y un portfolio según tu perfil. Preguntame por un ticker puntual o por el riesgo y te doy el número. La decisión final es tuya.`;
+    return `Con eso no tengo un dato preciso para darte sin inventarlo, así que prefiero no hacerlo.${decStr2}${riesgoStr} Lo que sí tengo en tiempo real: el riesgo global del mercado es ${riesgo}% (${riesgoLbl}), la señal de cualquiera de los 48 instrumentos que sigo, el sentimiento de noticias y un portfolio según tu perfil. Preguntame por un ticker puntual o por el riesgo y te doy el número. La decisión final es tuya.`;
   }
 
   // ── RESPUESTA GENERAL ─────────────────────────────────────────
@@ -4099,7 +4099,7 @@ async function _chatPublicarCarteraManual(texto, msg, sesion, arm, historial) {
   if (arm.config) _guardarConfig(msg, sesion, arm.config);
   const port = normalizarPortfolio(recM);
   const evM = evaluarPortfolio(port, panelM);
-  let resp = `Listo, guardé tu portafolio${arm.fuera?.length ? ` (dejé afuera ${arm.fuera.slice(0, 3).join(", ")}: no ${arm.fuera.length > 1 ? "están" : "está"} entre los 50 que mido)` : ""}. `
+  let resp = `Listo, guardé tu portafolio${arm.fuera?.length ? ` (dejé afuera ${arm.fuera.slice(0, 3).join(", ")}: no ${arm.fuera.length > 1 ? "están" : "está"} entre los 48 que mido)` : ""}. `
     + redactarMiPortfolio(port, evM, { semilla: `${texto}|${Date.now()}`, ahora: Date.now() });
   if (!_configDelUsuario(msg, sesion)) { resp += ` ${preguntarPlazo({ semilla: texto })}`; sesion.paso = "esperando_plazo"; }
   sesion.chatOferta = null; sesion.chatUltima = "cartera";

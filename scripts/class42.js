@@ -832,7 +832,7 @@ export async function guardarBacktestingRun({
       `INSERT INTO backtesting_runs
          (nombre, descripcion, ticker, senal, confianza,
           precio_entrada, horizonte_horas, ts_inicio, estado)
-       VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?, NOW(3)), 'activo')`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?, NOW(3)), 'en_progreso')`,
       [
         String(nombre).slice(0, 100),
         String(descripcion).slice(0, 500),

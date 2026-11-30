@@ -2193,7 +2193,7 @@ function fetchEvidencia(d) {
     $("port-evid-tabla").innerHTML =
       `<div class="grid grid-cols-5 gap-2 text-[10px] text-[#475569] font-mono mb-1 px-1">
          <div>plazo</div><div class="text-right">portafolio</div>
-         <div class="text-right">canasta 50</div><div class="text-right">S&amp;P aprox.</div>
+         <div class="text-right">canasta 48</div><div class="text-right">S&amp;P aprox.</div>
          <div class="text-right">diferencia</div>
        </div>` +
       d.horizontes.map(h => `
@@ -4234,7 +4234,7 @@ async function fetchBacktestingPro() {
     const _lblEl = $("bt-edge-label");
     if (_lblEl) {
       _lblEl.textContent = d.label_modo === "relativo"
-        ? "Ventaja real (vs. el promedio de los 50)"
+        ? "Ventaja real (vs. el promedio de los 48)"
         : "Ventaja real (vs. seguir la tendencia)";
       _lblEl.title = d.label_modo === "relativo"
         ? `Etiqueta RELATIVA: se juzga si el instrumento le ganó al promedio de los 48.\n` +
