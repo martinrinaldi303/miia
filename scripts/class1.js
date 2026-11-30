@@ -530,6 +530,44 @@ export async function buscarEnGoogle(query = "") {
   }));
 }
 
+// ── Filtro de titulares repetidos (30-nov-2026) ─────────────
+// El comentario de buscarFinnhub decía que «el dedup por hash de título evita
+// re-ingerir las repetidas», pero ese filtro no existía. Con Google y NewsAPI
+// fallando casi todas las búsquedas caían en Finnhub, que con términos en
+// castellano no matchea y devuelve las 3 noticias generales del día —las MISMAS
+// para cualquier término—; se publicaba siempre la primera. Resultado medido en
+// el panel: el mismo titular decenas de veces, llenando la ventana de 25 de
+// class11 (impacto por instrumento, que entra a class23/class24) y contando
+// varias veces en el sentimiento de class45.
+// Ahora: un titular ya publicado en las últimas CLASS1_DEDUP_HORAS (24) no se
+// vuelve a publicar; si la primera noticia de una fuente es repetida se prueba
+// la siguiente, y si todas lo son, la fuente siguiente. Vive en memoria: tras un
+// reinicio de class1, un titular reciente puede salir UNA vez más.
+// Reversa: CLASS1_DEDUP=0.
+const DEDUP_ACTIVO = String(process.env.CLASS1_DEDUP ?? "1") !== "0";
+const DEDUP_TTL_MS = Math.max(1, Number(process.env.CLASS1_DEDUP_HORAS || 24)) * 3_600_000;
+const _publicados = new Map();   // titular normalizado → ts de publicación
+let _repetidasEvitadas = 0;
+function _claveTitular(t) {
+  return String(t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "")
+    .replace(/[^a-z0-9]+/g, " ").trim();
+}
+export function yaPublicado(titulo, ahora = Date.now()) {
+  if (!DEDUP_ACTIVO) return false;
+  const k = _claveTitular(titulo);
+  if (!k) return false;
+  const ts = _publicados.get(k);
+  return ts != null && ahora - ts < DEDUP_TTL_MS;
+}
+export function marcarPublicado(titulo, ahora = Date.now()) {
+  const k = _claveTitular(titulo);
+  if (!k) return;
+  _publicados.set(k, ahora);
+  if (_publicados.size > 5000) {
+    for (const [kk, ts] of _publicados) if (ahora - ts >= DEDUP_TTL_MS) _publicados.delete(kk);
+  }
+}
+
 // ══════════════════════════════════════════════════════════
 // CLASE PRINCIPAL DE BÚSQUEDAS
 // ══════════════════════════════════════════════════════════
@@ -551,8 +589,15 @@ export class Busquedas extends EventEmitter {
       try {
         const result = await this.limiter.schedule(() => adapter.fn(query));
         if (result?.length > 0) {
+          // La primera que NO se haya publicado ya (ver yaPublicado).
+          const nuevo = result.find(r => r?.title && !yaPublicado(r.title));
+          if (!nuevo) {
+            _repetidasEvitadas += result.length;
+            console.log(`[class1] ${adapter.name} → ${result.length} resultados para: "${query}", todos ya publicados (se prueba la fuente siguiente)`);
+            continue;
+          }
           console.log(`[class1] ${adapter.name} → ${result.length} resultados para: "${query}"`);
-          return { adapter: adapter.name, data: result[0] };
+          return { adapter: adapter.name, data: nuevo };
         }
       } catch (e) {
         await guardarEvento(`${adapter.name}_fail`, { query, error: e.message });
@@ -583,6 +628,14 @@ export class BusquedasRealtime extends Busquedas {
           await guardarEvento("sin_resultados", { query });
           continue;
         }
+        // Repetida (todas las fuentes devolvieron titulares ya publicados): no se
+        // publica ni se guarda. Ver yaPublicado.
+        if (yaPublicado(found.data.title)) {
+          _repetidasEvitadas++;
+          await guardarEvento("repetida", { query, adapter: found.adapter });
+          continue;
+        }
+        marcarPublicado(found.data.title);
 
         resultados.push({ query, ...found });
 
@@ -652,7 +705,8 @@ export class BusquedasRealtime extends Busquedas {
       queries:  queries.length,
     });
 
-    console.log(`[class1] ✅ Sesión completada. ${resultados.length}/${queries.length} resultados.`);
+    console.log(`[class1] ✅ Sesión completada. ${resultados.length}/${queries.length} resultados.`
+      + (DEDUP_ACTIVO ? ` · titulares repetidos evitados (acumulado): ${_repetidasEvitadas}` : " · filtro de repetidos APAGADO"));
     return resultados;
   }
 }
